@@ -56,14 +56,35 @@ export default function RootLayout({
       >
         {children}
         <Toaster />
-        {/* Register Service Worker for PWA */}
-        <script dangerouslySetInnerHTML={{ __html: `
-          if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-              navigator.serviceWorker.register('/sw.js').catch(() => {});
-            });
-          }
-        ` }} />
+        {/* Production PWA updates in the background; never reload an active session. */}
+        {process.env.NODE_ENV === 'production' ? (
+          <script dangerouslySetInnerHTML={{ __html: `
+            if ('serviceWorker' in navigator) {
+              window.addEventListener('load', async () => {
+                try {
+                  const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+                  let checkedAt = 0;
+                  const checkForUpdates = () => {
+                    if (!navigator.onLine || Date.now() - checkedAt < 60000) return;
+                    checkedAt = Date.now();
+                    registration.update().catch(() => {});
+                  };
+                  checkForUpdates();
+                  document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') checkForUpdates();
+                  });
+                  window.addEventListener('online', checkForUpdates);
+                } catch { /* No service worker (e.g. HTTP on a LAN); online app still works. */ }
+              });
+            }
+          ` }} />
+        ) : (
+          <script dangerouslySetInnerHTML={{ __html: `
+            if ('serviceWorker' in navigator) {
+              navigator.serviceWorker.getRegistration('/sw.js').then((registration) => registration?.unregister()).catch(() => {});
+            }
+          ` }} />
+        )}
         {/* Hide Next.js dev tools indicator for clean preview */}
         <style dangerouslySetInnerHTML={{ __html: `[data-nextjs-dialog-overlay], [data-nextjs-toast] { display: none !important; }` }} />
       </body>

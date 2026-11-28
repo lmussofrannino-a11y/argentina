@@ -4,11 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
+    "prebuild": "node scripts/prepare-service-worker.cjs",
     "build": "prisma db push && prisma generate && next build --webpack",
     "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
     "test:payments": "node --test scripts/payment-regressions.cjs",
     "test:admin": "node --test scripts/admin-insights-regressions.cjs",
+    "test:pwa": "node --test scripts/service-worker-regressions.cjs",
     "security:grant-admin": "node --env-file=.env --env-file=.env.local scripts/grant-admin.mjs",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
