@@ -723,7 +723,7 @@ body:has(.app-viewport--tabs) {
 .account-menu-row {
   display: flex;
   align-items: center;
-  gap: calc(32 * var(--menu-unit));
+  gap: calc(28 * var(--menu-unit));
   min-height: calc(58 * var(--menu-unit));
   padding-inline: calc(22 * var(--menu-unit));
   font-size: clamp(14px, calc(20 * var(--menu-unit)), 20px);
@@ -731,7 +731,7 @@ body:has(.app-viewport--tabs) {
   line-height: 1.25;
 }
 
-.account-menu-row-icon { display: grid; place-items: center; width: calc(24 * var(--menu-unit)); height: calc(24 * var(--menu-unit)); flex-shrink: 0; color: #8e8e8e; }
+.account-menu-row-icon { display: grid; place-items: center; width: calc(28 * var(--menu-unit)); height: calc(28 * var(--menu-unit)); flex-shrink: 0; color: #8e8e8e; }
 .account-menu-row-icon > svg, .account-menu-phone > svg:first-child { width: 100%; height: 100%; stroke-width: 1.5; }
 .account-menu-phone { position: relative; display: block; width: 100%; height: 100%; }
 .account-menu-phone > svg:last-child { position: absolute; right: -2px; bottom: 0; width: 13px; height: 13px; background: #fff; stroke-width: 1.5; }
