@@ -405,6 +405,7 @@ export default function MiArgentinaApp() {
   const { view, _hasHydrated, user, setUser, setView } = useAppStore();
   const tabView = view === 'home' || view === 'novedades' || view === 'telefonos' || view === 'tina';
   const shellRef = useRef<HTMLDivElement>(null);
+  const homeLogoTapRef = useRef<(() => void) | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const paymentReturnHandled = useRef<string | null>(null);
@@ -638,6 +639,7 @@ export default function MiArgentinaApp() {
   return (
     <div className={`min-h-screen w-full flex justify-center bg-white${tabView ? ' app-viewport--tabs' : ''}${view === 'home' ? ' app-viewport--home' : ''}`}>
       <div ref={shellRef} className={`app-shell${tabView ? ' app-shell--tabs' : ''}${view === 'home' ? ' app-shell--home' : ''}`}>
+        {tabView && <HeaderBar onLogoTap={view === 'home' ? () => homeLogoTapRef.current?.() : undefined} onMenuClick={() => setView('salud')} />}
         {view === 'login' && <LoginView />}
         {view === 'register' && <RegisterView />}
         {view === 'install-guide' && (
@@ -647,7 +649,7 @@ export default function MiArgentinaApp() {
             onInstall={handleInstallApp}
           />
         )}
-        {view === 'home' && <HomeView />}
+        {view === 'home' && <HomeView logoTapRef={homeLogoTapRef} />}
         {view === 'documentos' && <DocumentosView />}
         {view === 'dni-viewer' && <DniViewerView />}
         {view === 'admin' && <AdminView />}
@@ -1486,7 +1488,7 @@ function BottomNavBar({ activeTab }: { activeTab: BottomTab }) {
 // ========================================
 // HOME VIEW
 // ========================================
-function HomeView() {
+function HomeView({ logoTapRef }: { logoTapRef: React.RefObject<(() => void) | null> }) {
   const { user, setView } = useAppStore();
   const nombre = user?.dni?.nombre || 'Usuario';
   const isActive = user?.isActive ?? false;
@@ -1506,6 +1508,11 @@ function HomeView() {
       setAdminError('');
     }
   };
+
+  useEffect(() => {
+    logoTapRef.current = handleLogoTap;
+    return () => { logoTapRef.current = null; };
+  }, [handleLogoTap, logoTapRef]);
 
   const handleAdminLogin = async () => {
     setAdminLoading(true);
@@ -1584,9 +1591,6 @@ function HomeView() {
 
   return (
     <div className="home-view app-screen" style={{ backgroundColor: '#f0f0f0' }}>
-      <StatusBar />
-      <HeaderBar onLogoTap={handleLogoTap} onMenuClick={() => setView('salud')} />
-
       <div className="home-greeting">
         <h1>¡Hola {nombre}!</h1>
       </div>
@@ -2581,24 +2585,6 @@ function NovedadesView() {
 
   return (
     <div className="app-screen" style={{ backgroundColor: '#f0f0f0' }}>
-      <div style={{ background: '#3133B4' }}>
-        <StatusBar />
-        <div style={{ height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px' }}>
-          <button onClick={() => setView('salud')} aria-label="Ir a Salud" style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '18px', width: '24px', padding: 0 }}>
-            <span style={{ display: 'block', height: '2px', width: '100%', background: '#fff', borderRadius: '2px' }} />
-            <span style={{ display: 'block', height: '2px', width: '100%', background: '#fff', borderRadius: '2px' }} />
-            <span style={{ display: 'block', height: '2px', width: '100%', background: '#fff', borderRadius: '2px' }} />
-          </button>
-          <div style={{ fontSize: '24px', letterSpacing: '-0.5px', marginLeft: '10px' }}>
-            <span style={{ color: '#79A3F5', fontWeight: 400, fontFamily: SYS_FONT }}>mi</span>
-            <span style={{ color: '#fff', fontWeight: 700, fontFamily: SYS_FONT }}>Argentina</span>
-          </div>
-          <div style={{ width: '36px', height: '36px', borderRadius: '50%', overflow: 'hidden' }}>
-            <img src="/icons/profile-user.webp" alt="Perfil" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          </div>
-        </div>
-      </div>
-
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '80px' }}>
         <svg viewBox="0 0 100 100" width="130" height="130">
           <path d="M 55 23 L 75 23 C 78.3 23 81 25.7 81 29 L 81 74 C 81 77.3 78.3 80 75 80 L 55 80" fill="none" stroke="#4139be" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round"/>
@@ -2623,9 +2609,6 @@ function NovedadesView() {
 // TELÉFONOS VIEW
 // ========================================
 function TelefonosView() {
-  const { setView } = useAppStore();
-  const { user } = useAppStore();
-
   const emergencyPhones = [
     { number: '911', label: 'Central de emergencias nacionales' },
     { number: '144', label: 'Víctimas de violencia' },
@@ -2639,9 +2622,6 @@ function TelefonosView() {
 
   return (
     <div className="app-screen" style={{ backgroundColor: '#efefef' }}>
-      <StatusBar />
-      <HeaderBar onMenuClick={() => setView('salud')} />
-
       {/* Phone list */}
       <div style={{ padding: '12px 12px 0' }}>
         {emergencyPhones.map((phone, i) => (
@@ -3338,12 +3318,6 @@ function TinaView({
 
   return (
     <div className="app-screen" style={{ backgroundColor: '#f0f0f0' }}>
-      <header style={{ background: '#362FC1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '55px 16px 16px', position: 'sticky', top: 0, zIndex: 50 }}>
-        <button onClick={() => setView('home')} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}><ArrowLeft size={24} /></button>
-        <span style={{ color: '#fff', fontSize: '17px', fontWeight: 600, fontFamily: SYS_FONT }}>Tina</span>
-        <div style={{ width: 24 }} />
-      </header>
-
       <div style={{ padding: '16px', maxWidth: '550px', margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', background: '#eef0ff', border: '1px solid #d7d4ff', borderRadius: '14px', padding: '14px', marginBottom: '16px' }}>
           <Smartphone size={21} color="#362FC1" aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />

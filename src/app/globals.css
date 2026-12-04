@@ -194,7 +194,8 @@ body:has(.app-viewport--tabs) {
 }
 
 .app-shell--home > .home-view {
-  height: 100%;
+  --tab-header-height: max(36px, calc(36 * 100cqw / 440));
+  height: calc(100% - var(--tab-header-height));
   box-sizing: border-box;
   min-height: 0;
   padding-bottom: calc(48px + clamp(16px, var(--app-safe-bottom), 24px));
@@ -567,13 +568,16 @@ body:has(.app-viewport--tabs) {
   user-select: none;
 }
 
-.home-view .app-header {
+.app-shell--tabs > .app-header {
   display: grid;
   grid-template-columns: 44px 1fr 44px;
   grid-template-rows: minmax(0, 1fr);
-  height: calc(36 * var(--home-unit));
+  height: max(36px, calc(36 * 100cqw / 440));
   min-height: 36px;
-  padding-inline: calc(8 * var(--home-unit));
+  padding-inline: calc(8 * 100cqw / 440);
+  position: sticky;
+  top: 0;
+  z-index: 50;
 }
 
 .app-header-brand {
@@ -590,11 +594,11 @@ body:has(.app-viewport--tabs) {
   height: auto;
 }
 
-.home-view .app-header-brand {
+.app-shell--tabs > .app-header .app-header-brand {
   position: static;
   transform: none;
   justify-self: center;
-  width: calc(134 * var(--home-unit));
+  width: calc(134 * 100cqw / 440);
 }
 
 .app-header > div:last-child {
@@ -608,19 +612,19 @@ body:has(.app-viewport--tabs) {
   padding: 4px;
 }
 
-.home-view .app-header > button {
+.app-shell--tabs > .app-header > button {
   padding: 0;
 }
 
-.home-view .app-header > button svg {
-  width: calc(36 * var(--home-unit));
-  height: calc(36 * var(--home-unit));
+.app-shell--tabs > .app-header > button svg {
+  width: calc(36 * 100cqw / 440);
+  height: calc(36 * 100cqw / 440);
   stroke-width: 1.3333;
 }
 
-.home-view .app-header > div:last-child {
-  width: calc(44 * var(--home-unit));
-  height: calc(44 * var(--home-unit));
+.app-shell--tabs > .app-header > div:last-child {
+  width: calc(44 * 100cqw / 440);
+  height: calc(44 * 100cqw / 440);
   justify-self: end;
 }
 
