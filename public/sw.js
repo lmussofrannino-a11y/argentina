@@ -1,5 +1,5 @@
 // Generated into public/sw.js by prepare-service-worker.cjs before every build.
-const CACHE_NAME = 'mi-argentina-v336bdde134fccb26';
+const CACHE_NAME = 'mi-argentina-v168c89756bf7a05e';
 const OFFLINE_PAGE = '/offline.html';
 
 self.addEventListener('install', (event) => {

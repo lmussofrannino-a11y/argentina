@@ -406,9 +406,19 @@ export default function MiArgentinaApp() {
   const tabView = view === 'home' || view === 'novedades' || view === 'telefonos' || view === 'tina';
   const shellRef = useRef<HTMLDivElement>(null);
   const homeLogoTapRef = useRef<(() => void) | null>(null);
+  const [visitedHomeUserId, setVisitedHomeUserId] = useState<string | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const paymentReturnHandled = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (view === 'home' && user?.id) setVisitedHomeUserId(user.id);
+  }, [view, user?.id]);
+
+  const keepHomeMounted = view === 'home' || (
+    Boolean(user?.id) && visitedHomeUserId === user?.id &&
+    view !== 'login' && view !== 'register' && view !== 'install-guide'
+  );
 
   useLayoutEffect(() => {
     if (tabView) {
@@ -649,7 +659,7 @@ export default function MiArgentinaApp() {
             onInstall={handleInstallApp}
           />
         )}
-        {view === 'home' && <HomeView logoTapRef={homeLogoTapRef} />}
+        {keepHomeMounted && <HomeView key={user?.id ?? 'guest'} visible={view === 'home'} logoTapRef={homeLogoTapRef} />}
         {view === 'documentos' && <DocumentosView />}
         {view === 'dni-viewer' && <DniViewerView />}
         {view === 'admin' && <AdminView />}
@@ -1488,7 +1498,7 @@ function BottomNavBar({ activeTab }: { activeTab: BottomTab }) {
 // ========================================
 // HOME VIEW
 // ========================================
-function HomeView({ logoTapRef }: { logoTapRef: React.RefObject<(() => void) | null> }) {
+function HomeView({ visible, logoTapRef }: { visible: boolean; logoTapRef: React.RefObject<(() => void) | null> }) {
   const { user, setView } = useAppStore();
   const nombre = user?.dni?.nombre || 'Usuario';
   const isActive = user?.isActive ?? false;
@@ -1513,6 +1523,14 @@ function HomeView({ logoTapRef }: { logoTapRef: React.RefObject<(() => void) | n
     logoTapRef.current = handleLogoTap;
     return () => { logoTapRef.current = null; };
   }, [handleLogoTap, logoTapRef]);
+
+  useEffect(() => {
+    if (!visible) {
+      setShowAdminPrompt(false);
+      tapCountRef.current = 0;
+      if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+    }
+  }, [visible]);
 
   const handleAdminLogin = async () => {
     setAdminLoading(true);
@@ -1590,7 +1608,7 @@ function HomeView({ logoTapRef }: { logoTapRef: React.RefObject<(() => void) | n
   ];
 
   return (
-    <div className="home-view app-screen" style={{ backgroundColor: '#f0f0f0' }}>
+    <div className="home-view app-screen" hidden={!visible} inert={!visible} aria-hidden={!visible} style={{ backgroundColor: '#f0f0f0', display: visible ? undefined : 'none' }}>
       <div className="home-greeting">
         <h1>¡Hola {nombre}!</h1>
       </div>
