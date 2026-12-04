@@ -673,11 +673,11 @@ body:has(.app-viewport--tabs) {
 
 .home-turnos-art img {
   position: absolute;
-  width: calc(400 * var(--home-unit));
+  width: calc(320 * var(--home-unit));
   max-width: none;
   height: auto;
-  left: calc(-36 * var(--home-unit));
-  top: calc(-21 * var(--home-unit));
+  left: calc(-23 * var(--home-unit));
+  top: calc(-9 * var(--home-unit));
 }
 
 .home-turnos-copy {
