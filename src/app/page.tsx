@@ -39,6 +39,13 @@ import {
   Share,
   Smartphone,
   MessageCircle,
+  UserRound,
+  UsersRound,
+  CirclePlus,
+  LockKeyhole,
+  FileSearch,
+  LogIn,
+  Check,
 } from 'lucide-react';
 
 // ========================================
@@ -406,10 +413,17 @@ export default function MiArgentinaApp() {
   const tabView = view === 'home' || view === 'novedades' || view === 'telefonos' || view === 'tina';
   const shellRef = useRef<HTMLDivElement>(null);
   const homeLogoTapRef = useRef<(() => void) | null>(null);
+  const menuReturnViewRef = useRef<BottomTab>('home');
   const [visitedHomeUserId, setVisitedHomeUserId] = useState<string | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const paymentReturnHandled = useRef<string | null>(null);
+
+  const openAccountMenu = () => {
+    if (tabView) menuReturnViewRef.current = view as BottomTab;
+    setView('menu');
+    window.scrollTo(0, 0);
+  };
 
   useLayoutEffect(() => {
     if (view === 'home' && user?.id) setVisitedHomeUserId(user.id);
@@ -649,7 +663,7 @@ export default function MiArgentinaApp() {
   return (
     <div className={`min-h-screen w-full flex justify-center bg-white${tabView ? ' app-viewport--tabs' : ''}${view === 'home' ? ' app-viewport--home' : ''}`}>
       <div ref={shellRef} className={`app-shell${tabView ? ' app-shell--tabs' : ''}${view === 'home' ? ' app-shell--home' : ''}`}>
-        {tabView && <HeaderBar onLogoTap={view === 'home' ? () => homeLogoTapRef.current?.() : undefined} onMenuClick={() => setView('salud')} />}
+        {tabView && <HeaderBar onLogoTap={view === 'home' ? () => homeLogoTapRef.current?.() : undefined} onMenuClick={openAccountMenu} />}
         {view === 'login' && <LoginView />}
         {view === 'register' && <RegisterView />}
         {view === 'install-guide' && (
@@ -660,6 +674,7 @@ export default function MiArgentinaApp() {
           />
         )}
         {keepHomeMounted && <HomeView key={user?.id ?? 'guest'} visible={view === 'home'} logoTapRef={homeLogoTapRef} />}
+        {view === 'menu' && <AccountMenuView onBack={() => setView(menuReturnViewRef.current)} />}
         {view === 'documentos' && <DocumentosView />}
         {view === 'dni-viewer' && <DniViewerView />}
         {view === 'admin' && <AdminView />}
@@ -1415,7 +1430,7 @@ function StatusBar() {
 function HeaderBar({ onLogoTap, onMenuClick }: { onLogoTap?: () => void; onMenuClick?: () => void }) {
   return (
     <div className="app-header">
-      <button onClick={onMenuClick} aria-label="Ir a Salud" style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+      <button onClick={onMenuClick} aria-label="Abrir menú" style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
         <Menu size={26} color="#fff" />
       </button>
 
@@ -1427,6 +1442,66 @@ function HeaderBar({ onLogoTap, onMenuClick }: { onLogoTap?: () => void; onMenuC
          <img src="/icons/profile-user.webp" alt="Perfil" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       </div>
     </div>
+  );
+}
+
+function AccountMenuView({ onBack }: { onBack: () => void }) {
+  const dni = useAppStore(state => state.user?.dni);
+  const name = [dni?.nombre, dni?.apellido].filter(Boolean).join(' ').trim() || 'Usuario';
+  const documentNumber = dni?.dniNumero?.replace(/\D/g, '');
+  const cuil = documentNumber ? `20${documentNumber}1` : '—';
+  const sections = [
+    [
+      { label: 'Mi perfil', icon: <UserRound /> },
+      { label: 'Hijos/as asociados', icon: <UsersRound /> },
+      { label: 'Suscribir servicios', icon: <span className="account-menu-phone"><Smartphone /><CirclePlus /></span> },
+    ],
+    [{ label: 'Seguridad y privacidad', icon: <LockKeyhole /> }],
+    [
+      { label: 'Acerca de', icon: <span className="account-menu-mi">mi</span> },
+      { label: 'Términos y condiciones', icon: <FileSearch /> },
+    ],
+    [
+      { label: 'Cerrar sesión', icon: <LogIn /> },
+      { label: 'Volver al inicio', icon: <Home /> },
+    ],
+  ];
+
+  return (
+    <main className="account-menu-view">
+      <div className="account-menu-hero">
+        <div className="account-menu-heading">
+          <button type="button" onClick={onBack} aria-label="Cerrar menú"><ArrowLeft aria-hidden="true" /></button>
+          <img src="/logo.svg" alt="miArgentina" />
+        </div>
+        <div className="account-menu-identity">
+          <div className="account-menu-avatar" aria-hidden="true">
+            <svg viewBox="0 0 80 80" focusable="false">
+              <circle cx="40" cy="40" r="40" fill="#d0d0d0" />
+              <path d="M40 10c-9.4 0-15.2 7.6-15.2 17.5 0 8.1 3 14.4 7.1 18.1v8.1L13 62.2A16 16 0 0 0 4 76h72a16 16 0 0 0-9-13.8L48.1 53.7v-8.1c4.1-3.7 7.1-10 7.1-18.1C55.2 17.6 49.4 10 40 10Z" fill="#707172" />
+            </svg>
+            <span className="account-menu-check"><Check /></span>
+          </div>
+          <div className="account-menu-person">
+            <h1>{name}</h1>
+            <p className="account-menu-cuil">CUIL: {cuil}</p>
+            <p className="account-menu-valid">Identidad validada</p>
+          </div>
+        </div>
+      </div>
+      <div className="account-menu-sections">
+        {sections.map((items, group) => (
+          <ul className="account-menu-section" key={group}>
+            {items.map(item => (
+              <li className="account-menu-row" key={item.label}>
+                <span className="account-menu-row-icon" aria-hidden="true">{item.icon}</span>
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </main>
   );
 }
 
