@@ -155,16 +155,16 @@ html {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* Keep the installed iOS app's document the same size as its viewport. */
-html:has(.app-viewport--home),
-body:has(.app-viewport--home) {
+/* Keep the same viewport geometry while switching between the four main tabs. */
+html:has(.app-viewport--tabs),
+body:has(.app-viewport--tabs) {
   height: 100%;
   overflow: clip;
   background-color: #362fc1;
 }
 
 /* One inset-defined viewport; safe-area padding is owned by the shell. */
-.app-viewport--home {
+.app-viewport--tabs {
   position: fixed;
   inset: 0;
   height: auto;
@@ -172,14 +172,25 @@ body:has(.app-viewport--home) {
   min-height: 0;
   overflow: clip;
   overscroll-behavior: none;
-  touch-action: pan-x;
   background-color: #362fc1;
 }
 
-.app-shell--home {
+.app-viewport--home {
+  touch-action: pan-x;
+}
+
+.app-shell--tabs {
   height: 100%;
   box-sizing: border-box;
   min-height: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.app-shell--home {
+  overflow: clip;
 }
 
 .app-shell--home > .home-view {
@@ -238,6 +249,15 @@ body:has(.app-viewport--home) {
 .bottom-nav-icon-slot > .bottom-nav-icon,
 .bottom-nav-icon-slot > img {
   transform: scale(0.8);
+}
+
+.bottom-nav-icon-slot--layered > .bottom-nav-icon {
+  position: absolute;
+  transition: opacity 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav-icon-slot--layered > .bottom-nav-icon { transition: none; }
 }
 
 .bottom-nav-label {

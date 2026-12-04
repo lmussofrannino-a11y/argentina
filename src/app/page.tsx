@@ -2,7 +2,7 @@
 
 import { getPurchaseAttempt, clearPurchaseAttempts, rememberPaymentOrder, pendingPaymentOrder, clearPendingPaymentOrder } from '@/lib/payment-attempt';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useAppStore, type AppView } from '@/lib/store';
 import QRCode from 'qrcode';
@@ -403,9 +403,18 @@ function MercosurLogo({ size = 20 }: { size?: number }) {
 // ========================================
 export default function MiArgentinaApp() {
   const { view, _hasHydrated, user, setUser, setView } = useAppStore();
+  const tabView = view === 'home' || view === 'novedades' || view === 'telefonos' || view === 'tina';
+  const shellRef = useRef<HTMLDivElement>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const paymentReturnHandled = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (tabView) {
+      shellRef.current?.scrollTo(0, 0);
+      window.scrollTo(0, 0);
+    }
+  }, [view, tabView]);
 
   useEffect(() => {
     const isStandalone = () => (
@@ -627,8 +636,8 @@ export default function MiArgentinaApp() {
   }
 
   return (
-    <div className={`min-h-screen w-full flex justify-center bg-white${view === 'home' ? ' app-viewport--home' : ''}`}>
-      <div className={`app-shell${view === 'home' ? ' app-shell--home' : ''}`}>
+    <div className={`min-h-screen w-full flex justify-center bg-white${tabView ? ' app-viewport--tabs' : ''}${view === 'home' ? ' app-viewport--home' : ''}`}>
+      <div ref={shellRef} className={`app-shell${tabView ? ' app-shell--tabs' : ''}${view === 'home' ? ' app-shell--home' : ''}`}>
         {view === 'login' && <LoginView />}
         {view === 'register' && <RegisterView />}
         {view === 'install-guide' && (
@@ -660,6 +669,7 @@ export default function MiArgentinaApp() {
         )}
         <EditMenu />
       </div>
+      {tabView && <BottomNavBar activeTab={view as BottomTab} />}
     </div>
   );
 }
@@ -1439,7 +1449,6 @@ function BottomNavBar({ activeTab }: { activeTab: BottomTab }) {
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
           const needsActivation = tab.key === 'tina' && documentInactive;
-          const iconSrc = isActive && tab.activeIcon ? tab.activeIcon : tab.icon;
           return (
             <button
               key={tab.key}
@@ -1450,11 +1459,14 @@ function BottomNavBar({ activeTab }: { activeTab: BottomTab }) {
               title={needsActivation ? 'Documento inactivo: entrá a Tina para activarlo' : undefined}
               style={{ background: needsActivation ? '#fff0b3' : 'none', border: needsActivation ? '2px solid #e5b349' : '2px solid transparent', borderRadius: '10px' }}
             >
-              <div className="bottom-nav-icon-slot">
+              <div className={`bottom-nav-icon-slot${tab.activeIcon ? ' bottom-nav-icon-slot--layered' : ''}`}>
                 {tab.key === 'tina' ? (
-                  <img src={iconSrc} alt="" aria-hidden="true" style={{ ...tab.iconStyle, maxWidth: '100%', objectFit: 'contain' }} />
+                  <img src={tab.icon} alt="" aria-hidden="true" style={{ ...tab.iconStyle, maxWidth: '100%', objectFit: 'contain' }} />
                 ) : (
-                  <span aria-hidden="true" className="bottom-nav-icon" style={{ ...tab.iconStyle, color: isActive ? '#362FC1' : '#757575', WebkitMaskImage: `url("${iconSrc}")`, maskImage: `url("${iconSrc}")` }} />
+                  <>
+                    <span aria-hidden="true" className="bottom-nav-icon" style={{ ...tab.iconStyle, color: isActive ? '#362FC1' : '#757575', WebkitMaskImage: `url("${tab.icon}")`, maskImage: `url("${tab.icon}")`, opacity: tab.activeIcon && isActive ? 0 : 1 }} />
+                    {tab.activeIcon && <span aria-hidden="true" className="bottom-nav-icon" style={{ ...tab.iconStyle, color: '#362FC1', WebkitMaskImage: `url("${tab.activeIcon}")`, maskImage: `url("${tab.activeIcon}")`, opacity: isActive ? 1 : 0 }} />}
+                  </>
                 )}
                 {needsActivation && (
                   <span aria-hidden="true" style={{ position: 'absolute', top: '1px', left: 'calc(50% + 9px)', width: '16px', height: '16px', borderRadius: '50%', background: '#8a4600', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 800, fontFamily: SYS_FONT }}>!</span>
@@ -1643,8 +1655,6 @@ function HomeView() {
           </div>
         </div>
       </div>
-
-      <BottomNavBar activeTab="home" />
 
       {/* Admin Password Modal */}
       {showAdminPrompt && (
@@ -2605,7 +2615,6 @@ function NovedadesView() {
         </button>
       </div>
 
-      <BottomNavBar activeTab="novedades" />
     </div>
   );
 }
@@ -2698,7 +2707,6 @@ function TelefonosView() {
         ))}
       </div>
 
-      <BottomNavBar activeTab="telefonos" />
     </div>
   );
 }
@@ -3566,7 +3574,6 @@ function TinaView({
         </a>
       </div>
 
-      <BottomNavBar activeTab="tina" />
     </div>
   );
 }
