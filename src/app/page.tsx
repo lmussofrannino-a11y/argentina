@@ -1452,18 +1452,18 @@ function AccountMenuView({ onBack }: { onBack: () => void }) {
   const cuil = documentNumber ? `20${documentNumber}1` : '—';
   const sections = [
     [
-      { label: 'Mi perfil', icon: <UserRound /> },
-      { label: 'Hijos/as asociados', icon: <UsersRound /> },
-      { label: 'Suscribir servicios', icon: <span className="account-menu-phone"><Smartphone /><CirclePlus /></span> },
+      { label: 'Mi perfil', glyph: 'profile', icon: <UserRound preserveAspectRatio="none" /> },
+      { label: 'Hijos/as asociados', glyph: 'children', icon: <UsersRound preserveAspectRatio="none" /> },
+      { label: 'Suscribir servicios', glyph: 'subscribe', icon: <span className="account-menu-phone"><Smartphone preserveAspectRatio="none" /><CirclePlus /></span> },
     ],
-    [{ label: 'Seguridad y privacidad', icon: <LockKeyhole /> }],
+    [{ label: 'Seguridad y privacidad', glyph: 'security', icon: <LockKeyhole preserveAspectRatio="none" /> }],
     [
-      { label: 'Acerca de', icon: <span className="account-menu-mi">mi</span> },
-      { label: 'Términos y condiciones', icon: <FileSearch /> },
+      { label: 'Acerca de', glyph: 'about', icon: <span className="account-menu-mi">mi</span> },
+      { label: 'Términos y condiciones', glyph: 'terms', icon: <FileSearch /> },
     ],
     [
-      { label: 'Cerrar sesión', icon: <LogIn /> },
-      { label: 'Volver al inicio', icon: <Home /> },
+      { label: 'Cerrar sesión', glyph: 'logout', icon: <LogIn preserveAspectRatio="none" /> },
+      { label: 'Volver al inicio', glyph: 'home', icon: <Home /> },
     ],
   ];
 
@@ -1478,7 +1478,7 @@ function AccountMenuView({ onBack }: { onBack: () => void }) {
           <div className="account-menu-avatar" aria-hidden="true">
             <svg viewBox="0 0 80 80" focusable="false">
               <circle cx="40" cy="40" r="40" fill="#d0d0d0" />
-              <path d="M40 10c-9.4 0-15.2 7.6-15.2 17.5 0 8.1 3 14.4 7.1 18.1v8.1L13 62.2A16 16 0 0 0 4 76h72a16 16 0 0 0-9-13.8L48.1 53.7v-8.1c4.1-3.7 7.1-10 7.1-18.1C55.2 17.6 49.4 10 40 10Z" fill="#707172" />
+              <path d="M40 9c-9.4 0-15.2 7.6-15.2 17.5 0 8.1 3 14.4 7.1 18.1v8.1L13 62.2A16 16 0 0 0 1 80h77a16 16 0 0 0-9-13.8L48.1 53.7v-8.1c4.1-3.7 7.1-10 7.1-18.1C55.2 16.6 49.4 9 40 9Z" fill="#707172" />
             </svg>
             <span className="account-menu-check"><Check /></span>
           </div>
@@ -1491,10 +1491,10 @@ function AccountMenuView({ onBack }: { onBack: () => void }) {
       </div>
       <div className="account-menu-sections">
         {sections.map((items, group) => (
-          <ul className="account-menu-section" key={group}>
+          <ul className={`account-menu-section account-menu-section--${group}`} key={group}>
             {items.map(item => (
               <li className="account-menu-row" key={item.label}>
-                <span className="account-menu-row-icon" aria-hidden="true">{item.icon}</span>
+                <span className={`account-menu-row-icon account-menu-row-icon--${item.glyph}`} aria-hidden="true">{item.icon}</span>
                 <span>{item.label}</span>
               </li>
             ))}
