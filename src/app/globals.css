@@ -1248,35 +1248,35 @@ body:has(.app-viewport--tabs) {
 }
 
 :root[data-screen-transition="forward"]::view-transition-old(app-screen) {
-  animation: route-screen-out-left 460ms var(--screen-transition-easing) both;
+  animation: route-screen-out-left 598ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="forward"]::view-transition-new(app-screen) {
-  animation: route-screen-in-right 360ms var(--screen-transition-easing) both;
+  animation: route-screen-in-right 468ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="back"]::view-transition-old(app-screen) {
-  animation: route-screen-out-right 430ms var(--screen-transition-easing) both;
+  animation: route-screen-out-right 559ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="back"]::view-transition-new(app-screen) {
-  animation: route-screen-in-left 430ms var(--screen-transition-easing) both;
+  animation: route-screen-in-left 559ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="menu-in"]::view-transition-old(app-screen) {
-  animation: route-menu-background-shift 360ms var(--screen-transition-easing) both;
+  animation: route-menu-background-shift 468ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="menu-in"]::view-transition-new(app-screen) {
-  animation: route-screen-in-left 360ms var(--screen-transition-easing) both;
+  animation: route-screen-in-left 468ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="menu-out"]::view-transition-old(app-screen) {
-  animation: route-screen-out-left-full 400ms var(--screen-transition-easing) both;
+  animation: route-screen-out-left-full 520ms var(--screen-transition-easing) both;
 }
 
 :root[data-screen-transition="menu-out"]::view-transition-new(app-screen) {
-  animation: route-menu-reveal 400ms var(--screen-transition-easing) both;
+  animation: route-menu-reveal 520ms var(--screen-transition-easing) both;
 }
 
 @keyframes route-screen-in-right {

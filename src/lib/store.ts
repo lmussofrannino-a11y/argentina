@@ -116,7 +116,7 @@ function transitionScreen(
           : 'translateX(100%)';
       const animation = shell.animate(
         [{ transform: fromTransform }, { transform: 'translateX(0)' }],
-        { duration: direction.startsWith('menu') ? 380 : 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { duration: direction.startsWith('menu') ? 494 : 546, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
       );
       activeFallbackAnimation = animation;
       void animation.finished.then(clearTransition, clearTransition);
