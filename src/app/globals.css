@@ -123,8 +123,7 @@ nextjs-portal {
   --app-max-width: 640px;
   --app-safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-nav-space: calc(78px + var(--app-safe-bottom));
-  --screen-slide-duration: 400ms;
-  --screen-slide-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --screen-transition-easing: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Keep the iOS viewport/safe-area backdrop solid and suppress vertical bounce. */
@@ -1213,59 +1212,111 @@ body:has(.app-viewport--tabs) {
   background: #105c34 !important;
 }
 
-:root[data-document-transition="forward"] .app-shell {
+:root[data-screen-transition] .app-shell {
   view-transition-name: app-screen;
 }
 
-:root[data-document-transition="forward"] .app-bottom-nav {
+:root[data-screen-transition] .app-bottom-nav {
   view-transition-name: app-navigation;
 }
 
-:root[data-document-transition="forward"]::view-transition-group(root),
-:root[data-document-transition="forward"]::view-transition-group(app-screen),
-:root[data-document-transition="forward"]::view-transition-group(app-navigation) {
+:root[data-screen-transition]::view-transition-group(root),
+:root[data-screen-transition]::view-transition-group(app-screen),
+:root[data-screen-transition]::view-transition-group(app-navigation) {
   animation: none;
 }
 
-:root[data-document-transition="forward"]::view-transition-group(app-screen) {
+:root[data-screen-transition]::view-transition-group(app-screen) {
   z-index: 1;
 }
 
-:root[data-document-transition="forward"]::view-transition-group(app-navigation) {
+:root[data-screen-transition]::view-transition-group(app-navigation) {
   z-index: 2;
 }
 
-:root[data-document-transition="forward"]::view-transition-old(root),
-:root[data-document-transition="forward"]::view-transition-new(root),
-:root[data-document-transition="forward"]::view-transition-old(app-navigation),
-:root[data-document-transition="forward"]::view-transition-new(app-navigation) {
+:root[data-screen-transition]::view-transition-old(root),
+:root[data-screen-transition]::view-transition-new(root),
+:root[data-screen-transition]::view-transition-old(app-navigation),
+:root[data-screen-transition]::view-transition-new(app-navigation) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-:root[data-document-transition="forward"]::view-transition-old(app-screen) {
-  animation: document-screen-out var(--screen-slide-duration) var(--screen-slide-easing) both;
+:root[data-screen-transition]::view-transition-old(app-screen),
+:root[data-screen-transition]::view-transition-new(app-screen) {
   mix-blend-mode: normal;
 }
 
-:root[data-document-transition="forward"]::view-transition-new(app-screen) {
-  animation: document-screen-in var(--screen-slide-duration) var(--screen-slide-easing) both;
-  mix-blend-mode: normal;
+:root[data-screen-transition="forward"]::view-transition-old(app-screen) {
+  animation: route-screen-out-left 460ms var(--screen-transition-easing) both;
 }
 
-@keyframes document-screen-in {
+:root[data-screen-transition="forward"]::view-transition-new(app-screen) {
+  animation: route-screen-in-right 360ms var(--screen-transition-easing) both;
+}
+
+:root[data-screen-transition="back"]::view-transition-old(app-screen) {
+  animation: route-screen-out-right 430ms var(--screen-transition-easing) both;
+}
+
+:root[data-screen-transition="back"]::view-transition-new(app-screen) {
+  animation: route-screen-in-left 430ms var(--screen-transition-easing) both;
+}
+
+:root[data-screen-transition="menu-in"]::view-transition-old(app-screen) {
+  animation: route-menu-background-shift 360ms var(--screen-transition-easing) both;
+}
+
+:root[data-screen-transition="menu-in"]::view-transition-new(app-screen) {
+  animation: route-screen-in-left 360ms var(--screen-transition-easing) both;
+}
+
+:root[data-screen-transition="menu-out"]::view-transition-old(app-screen) {
+  animation: route-screen-out-left-full 400ms var(--screen-transition-easing) both;
+}
+
+:root[data-screen-transition="menu-out"]::view-transition-new(app-screen) {
+  animation: route-menu-reveal 400ms var(--screen-transition-easing) both;
+}
+
+@keyframes route-screen-in-right {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
 }
 
-@keyframes document-screen-out {
+@keyframes route-screen-in-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes route-screen-out-left {
   from { transform: translateX(0); }
-  to { transform: translateX(-20%); }
+  to { transform: translateX(-18%); }
+}
+
+@keyframes route-screen-out-right {
+  from { transform: translateX(0); }
+  to { transform: translateX(18%); }
+}
+
+@keyframes route-menu-background-shift {
+  from { transform: translateX(0); }
+  to { transform: translateX(16%); }
+}
+
+@keyframes route-screen-out-left-full {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
+}
+
+@keyframes route-menu-reveal {
+  from { transform: translateX(16%); }
+  to { transform: translateX(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-document-transition="forward"]::view-transition-old(app-screen),
-  :root[data-document-transition="forward"]::view-transition-new(app-screen) {
+  :root[data-screen-transition]::view-transition-old(app-screen),
+  :root[data-screen-transition]::view-transition-new(app-screen) {
     animation: none;
   }
 }

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { flushSync } from 'react-dom';
 
 export interface DniData {
   id: string;
@@ -28,6 +29,116 @@ export interface UserData {
 }
 
 export type AppView = 'login' | 'register' | 'home' | 'menu' | 'install-guide' | 'documentos' | 'dni-viewer' | 'admin' | 'novedades' | 'telefonos' | 'trabajo' | 'vehiculos' | 'salud' | 'cobros' | 'hijos' | 'tramites' | 'turnos' | 'tina';
+export type ViewTransitionMode = 'auto' | 'none';
+
+interface SetViewOptions {
+  transition?: ViewTransitionMode;
+}
+
+type ScreenTransitionDirection = 'forward' | 'back' | 'menu-in' | 'menu-out';
+type ActiveScreenTransition = { finished: Promise<void>; skipTransition?: () => void };
+
+let screenTransitionSequence = 0;
+let activeScreenTransition: ActiveScreenTransition | null = null;
+let activeFallbackAnimation: Animation | null = null;
+
+function getScreenTransitionDirection(from: AppView, to: AppView): ScreenTransitionDirection {
+  if (to === 'menu') return 'menu-in';
+  if (from === 'menu') return 'menu-out';
+  if (to === 'home' || to === 'login') return 'back';
+  return 'forward';
+}
+
+function transitionScreen(
+  from: AppView,
+  to: AppView,
+  options: SetViewOptions | undefined,
+  commit: () => void,
+) {
+  if (from === to) {
+    commit();
+    return;
+  }
+
+  const sequence = ++screenTransitionSequence;
+  if (options?.transition === 'none' || typeof document === 'undefined') {
+    activeScreenTransition?.skipTransition?.();
+    activeScreenTransition = null;
+    activeFallbackAnimation?.cancel();
+    activeFallbackAnimation = null;
+    if (typeof document !== 'undefined') delete document.documentElement.dataset.screenTransition;
+    commit();
+    return;
+  }
+
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const transitionDocument = document as Document & {
+    startViewTransition?: (update: () => void) => ActiveScreenTransition;
+  };
+
+  if (prefersReducedMotion) {
+    activeScreenTransition?.skipTransition?.();
+    activeScreenTransition = null;
+    activeFallbackAnimation?.cancel();
+    activeFallbackAnimation = null;
+    delete document.documentElement.dataset.screenTransition;
+    commit();
+    return;
+  }
+
+  activeScreenTransition?.skipTransition?.();
+  activeScreenTransition = null;
+  activeFallbackAnimation?.cancel();
+  activeFallbackAnimation = null;
+  const direction = getScreenTransitionDirection(from, to);
+  const root = document.documentElement;
+  root.dataset.screenTransition = direction;
+  const clearTransition = () => {
+    if (sequence !== screenTransitionSequence) return;
+    delete root.dataset.screenTransition;
+    activeScreenTransition = null;
+    activeFallbackAnimation = null;
+  };
+
+  if (!transitionDocument.startViewTransition) {
+    commit();
+    requestAnimationFrame(() => {
+      if (sequence !== screenTransitionSequence) return;
+      const shell = document.querySelector('.app-shell');
+      if (!shell) {
+        clearTransition();
+        return;
+      }
+      const fromTransform = direction === 'back' || direction === 'menu-in'
+        ? 'translateX(-100%)'
+        : direction === 'menu-out'
+          ? 'translateX(16%)'
+          : 'translateX(100%)';
+      const animation = shell.animate(
+        [{ transform: fromTransform }, { transform: 'translateX(0)' }],
+        { duration: direction.startsWith('menu') ? 380 : 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+      activeFallbackAnimation = animation;
+      void animation.finished.then(clearTransition, clearTransition);
+    });
+    return;
+  }
+
+  let committed = false;
+  try {
+    const transition = transitionDocument.startViewTransition(() => {
+      flushSync(() => {
+        commit();
+        committed = true;
+      });
+    });
+    activeScreenTransition = transition;
+    void transition.finished.then(clearTransition, clearTransition);
+  } catch {
+    clearTransition();
+    if (!committed) commit();
+  }
+}
 
 interface AppState {
   view: AppView;
@@ -36,11 +147,11 @@ interface AppState {
   error: string | null;
   _hasHydrated: boolean;
 
-  setView: (view: AppView) => void;
+  setView: (view: AppView, options?: SetViewOptions) => void;
   setUser: (user: UserData | null) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
-  logout: () => void;
+  logout: (options?: SetViewOptions) => void;
   setHasHydrated: (v: boolean) => void;
   updateDni: (dni: Partial<DniData>) => void;
   menuOpen: boolean;
@@ -49,18 +160,18 @@ interface AppState {
 
 export const useAppStore = create<AppState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       view: 'login' as AppView,
       user: null,
       isLoading: false,
       error: null,
       _hasHydrated: false,
 
-      setView: (view) => set({ view, error: null }),
+      setView: (view, options) => transitionScreen(get().view, view, options, () => set({ view, error: null })),
       setUser: (user) => set({ user }),
       setLoading: (isLoading) => set({ isLoading }),
       setError: (error) => set({ error, isLoading: false }),
-      logout: () => set({ view: 'login', user: null, error: null }),
+      logout: (options) => transitionScreen(get().view, 'login', options, () => set({ view: 'login', user: null, error: null })),
       setHasHydrated: (_hasHydrated) => set({ _hasHydrated }),
       updateDni: (dniData) => set((state) => ({
         user: state.user ? {

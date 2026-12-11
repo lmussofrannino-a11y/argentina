@@ -3,7 +3,7 @@
 import { getPurchaseAttempt, clearPurchaseAttempts, rememberPaymentOrder, pendingPaymentOrder, clearPendingPaymentOrder } from '@/lib/payment-attempt';
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import { useAppStore, type AppView } from '@/lib/store';
 import QRCode from 'qrcode';
 import AdminInsights from '@/components/admin-insights';
@@ -505,7 +505,7 @@ export default function MiArgentinaApp() {
     fetch(`/api/user/${encodeURIComponent(user.id)}`, { cache: 'no-store' })
       .then((response) => {
         if (!cancelled && (response.status === 401 || response.status === 404)) {
-          useAppStore.getState().logout();
+          useAppStore.getState().logout({ transition: 'none' });
         }
       })
       .catch(() => {});
@@ -1511,10 +1511,10 @@ function BottomNavBar({ activeTab }: { activeTab: BottomTab }) {
   const { setView, user } = useAppStore();
   const documentInactive = Boolean(user && !user.isActive);
   const tabs: { key: BottomTab; label: string; icon: string; iconStyle: React.CSSProperties; action: () => void; activeIcon?: string }[] = [
-    { key: 'home', label: 'Inicio', icon: '/icons/logo-CASA.webp', iconStyle: { height: '30px', width: '26px' }, action: () => setView('home') },
-    { key: 'novedades', label: 'Novedades', icon: '/icons/novedadesGRIS.webp', activeIcon: '/icons/novedadesVIOLETA.webp', iconStyle: { height: '37px', width: '80px', marginLeft: '3px' }, action: () => setView('novedades') },
-    { key: 'telefonos', label: 'Teléfonos', icon: '/icons/logo-TELEFONO.webp', iconStyle: { height: '37px', width: '50px', marginLeft: '-3px' }, action: () => setView('telefonos') },
-    { key: 'tina', label: 'Tina', icon: '/icons/logo-USUARIO.webp', activeIcon: '/icons/logo-USUARIO.webp', iconStyle: { height: '30px', width: '24px' }, action: () => setView('tina') },
+    { key: 'home', label: 'Inicio', icon: '/icons/logo-CASA.webp', iconStyle: { height: '30px', width: '26px' }, action: () => setView('home', { transition: 'none' }) },
+    { key: 'novedades', label: 'Novedades', icon: '/icons/novedadesGRIS.webp', activeIcon: '/icons/novedadesVIOLETA.webp', iconStyle: { height: '37px', width: '80px', marginLeft: '3px' }, action: () => setView('novedades', { transition: 'none' }) },
+    { key: 'telefonos', label: 'Teléfonos', icon: '/icons/logo-TELEFONO.webp', iconStyle: { height: '37px', width: '50px', marginLeft: '-3px' }, action: () => setView('telefonos', { transition: 'none' }) },
+    { key: 'tina', label: 'Tina', icon: '/icons/logo-USUARIO.webp', activeIcon: '/icons/logo-USUARIO.webp', iconStyle: { height: '30px', width: '24px' }, action: () => setView('tina', { transition: 'none' }) },
   ];
 
   // Anchor outside the shell's containment and safe-area padding.
@@ -1631,44 +1631,7 @@ function HomeView({ visible, logoTapRef }: { visible: boolean; logoTapRef: React
   };
 
   const openDocuments = () => {
-    const navigate = () => {
-      flushSync(() => setView('documentos'));
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    };
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const transitionDocument = document as Document & {
-      startViewTransition?: (update: () => void) => {
-        ready?: Promise<void>;
-        finished: Promise<void>;
-      };
-    };
-
-    if (reducedMotion || !transitionDocument.startViewTransition) {
-      navigate();
-      if (!reducedMotion) {
-        const tokens = getComputedStyle(document.documentElement);
-        document.querySelector('.documents-view')?.animate(
-          [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }],
-          {
-            duration: parseFloat(tokens.getPropertyValue('--screen-slide-duration')),
-            easing: tokens.getPropertyValue('--screen-slide-easing').trim(),
-          },
-        );
-      }
-      return;
-    }
-
-    const root = document.documentElement;
-    root.dataset.documentTransition = 'forward';
-    const clearTransition = () => { delete root.dataset.documentTransition; };
-    try {
-      const transition = transitionDocument.startViewTransition(navigate);
-      void transition.ready?.catch(() => {});
-      void transition.finished.then(clearTransition, clearTransition);
-    } catch {
-      clearTransition();
-      navigate();
-    }
+    setView('documentos');
   };
 
   const services = [
