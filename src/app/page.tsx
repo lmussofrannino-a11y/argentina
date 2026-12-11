@@ -3153,6 +3153,44 @@ function InstallGuideView({
   const showIOS = platform === 'ios' || platform === 'other';
   const showAndroid = platform === 'android' || platform === 'other';
 
+  if (platform === 'ios') {
+    const iosSteps = [
+      { src: '/ED3BDA60-9ABC-4006-BC51-22B8104493A7.png', alt: 'Paso 1 de 3: abrí la página y tocá el menú del navegador' },
+      { src: '/D968F5F1-D79A-4F50-B003-2C9F278120F8.png', alt: 'Paso 2 de 3: tocá Compartir en el menú de Safari' },
+      { src: '/93E13D5E-608C-4469-B7EF-B9E7982FD473.png', alt: 'Paso 3 de 3: elegí Agregar a Inicio en el menú Compartir' },
+    ];
+
+    return createPortal(
+      <main className="iphone-install-sequence" aria-label="Instrucciones para instalar Mi Argentina en iPhone">
+        <div className="iphone-install-sequence-pages">
+          {iosSteps.map((step, index) => (
+            <figure className="iphone-install-step" key={step.src}>
+              <img
+                src={step.src}
+                alt={step.alt}
+                loading={index === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+                draggable={false}
+              />
+            </figure>
+          ))}
+          <div className="iphone-install-finish">
+            <button type="button" onClick={() => setView('home')}>
+              Listo, ir a Inicio
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="iphone-install-exit-hitarea"
+          aria-label="Cerrar instrucciones y volver a Inicio"
+          onClick={() => setView('home')}
+        />
+      </main>,
+      document.body,
+    );
+  }
+
   return (
     <div style={{ background: '#f0f0f0', minHeight: '100vh', paddingBottom: '24px' }}>
       <header style={{ background: '#362FC1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '55px 16px 16px' }}>
