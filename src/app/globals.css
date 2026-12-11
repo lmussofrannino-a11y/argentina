@@ -798,6 +798,14 @@ body:has(.app-viewport--tabs) {
   -webkit-user-drag: none;
 }
 
+.iphone-install-video-step video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
 .iphone-install-exit-hitarea {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + 8px);
@@ -835,6 +843,24 @@ body:has(.app-viewport--tabs) {
   color: #fff;
   font: 600 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   cursor: pointer;
+}
+
+.android-install-illustration-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: min(55svh, 520px);
+  margin: 0 0 14px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #111;
+}
+
+.android-install-illustration {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .home-greeting {

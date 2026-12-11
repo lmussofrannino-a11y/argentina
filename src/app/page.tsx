@@ -3174,6 +3174,15 @@ function InstallGuideView({
               />
             </figure>
           ))}
+          <figure className="iphone-install-step iphone-install-video-step">
+            <video
+              src="/ios_instalation_new_video_final.b6924ab73705824e45f2.mp4"
+              controls
+              playsInline
+              preload="metadata"
+              aria-label="Video tutorial para instalar Mi Argentina en iPhone"
+            />
+          </figure>
           <div className="iphone-install-finish">
             <button type="button" onClick={() => setView('home')}>
               Listo, ir a Inicio
@@ -3244,6 +3253,15 @@ function InstallGuideView({
                 No pasa nada; también podés agregarla desde el menú de Chrome.
               </p>
             )}
+            <div className="android-install-illustration-frame">
+              <img
+                className="android-install-illustration"
+                src="/android_intalation.03a31dbfca7c029f06bb.webp"
+                alt="Menú de Chrome para Android con la opción Agregar a la pantalla principal señalada"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
             <ol style={{ margin: 0, paddingLeft: '22px', display: 'grid', gap: '8px', fontSize: '13px', lineHeight: 1.5, color: '#424242', fontFamily: SYS_FONT }}>
               <li>En Chrome, tocá el menú ⋮ de la esquina superior.</li>
               <li>Elegí «Instalar app» o «Agregar a pantalla de inicio».</li>
