@@ -6,6 +6,7 @@ import { isR2WriteEnabled, uploadDniImage } from '@/lib/r2-dni-images'
 import { createSessionToken, setSessionCookie } from '@/lib/auth'
 import { hashPassword } from '@/lib/password'
 import { enforceRateLimit, readLimitedJson, RequestLimitError, requestActor } from '@/lib/request-limits'
+import { ImageInputError, parseImageDataUrl } from '@/lib/image-data'
 
 function generateTramiteNumero(): string {
   let result = ''
@@ -110,6 +111,7 @@ export async function POST(request: NextRequest) {
       }
     }
     const tramiteNumero = (typeof providedTramiteNumero === 'string' && providedTramiteNumero) || generateTramiteNumero()
+    for (const image of [foto, firma]) if (image != null) parseImageDataUrl(image)
     const userId = randomUUID()
     const sessionToken = createSessionToken(userId)
     const hashedPassword = await hashPassword(password)
@@ -167,7 +169,7 @@ export async function POST(request: NextRequest) {
     setSessionCookie(response, sessionToken)
     return response
   } catch (error) {
-    if (error instanceof RequestLimitError) return NextResponse.json({ error: error.message }, { status: error.status })
+    if (error instanceof RequestLimitError || error instanceof ImageInputError) return NextResponse.json({ error: error.message }, { status: error.status })
     console.error('Error en registro:', error)
     return NextResponse.json(
       { error: 'Error interno del servidor' },

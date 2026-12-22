@@ -24,6 +24,7 @@ function matches(row, where = {}) {
         if (operator === 'gte') return actual >= value
         if (operator === 'lte') return actual <= value
         if (operator === 'lt') return actual < value
+        if (operator === 'not') return actual !== value
         if (operator === 'mode') return true
         if (operator === 'equals') return value instanceof Date ? actual?.getTime() === value.getTime() : expected.mode === 'insensitive' ? actual?.toLowerCase() === value.toLowerCase() : actual === value
         throw new Error(`Unsupported test operator ${operator}`)
@@ -127,7 +128,7 @@ function fixture({ tokens = 0, tokenDebt = 0, isActive = false, activatedAt = nu
       : readFileSync(filename, 'utf8')
     const module = { exports: {} }
     cache.set(relative, module.exports)
-    const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+    const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
     const requireMock = (id) => {
       if (id === '@prisma/client') return { PrismaClient: class { constructor() { return db } } }
       if (id === '@/lib/auth') return { isAdminRequest: async () => true, getSessionUserId: async () => 'u', createSessionToken: () => 'unit-test-cookie', setSessionCookie: () => {} }
@@ -373,6 +374,108 @@ test('F08: newer unpaid checkout does not hide an older paid checkout', () => wi
   assert.equal(f.user().tokens, 1)
   assert.equal(f.tables.paymentOrder.get('a').status, 'paid')
 }))
+
+test('the client keeps its pending purchase when another order was already credited', () => {
+  const f = fixture()
+  const attempts = f.load('src/lib/payment-attempt.ts')
+  const older = attempts.getPurchaseAttempt('u', '1')
+  const newer = attempts.getPurchaseAttempt('u', '5')
+  attempts.rememberPaymentOrder('u', 'a', '1')
+  attempts.rememberPaymentOrder('u', 'b', '5')
+  assert.equal(attempts.shouldClearPaymentOrder('b', { success: true, orderId: 'a' }), false)
+  assert.equal(attempts.shouldClearPaymentOrder('b', { success: false, orderId: 'b', status: 'processing' }), false)
+  assert.equal(attempts.shouldClearPaymentOrder('b', { success: true, orderId: 'b' }), true)
+  attempts.clearMatchingPaymentOrder('u', 'a')
+  assert.notEqual(attempts.getPurchaseAttempt('u', '1'), older)
+  assert.equal(attempts.getPurchaseAttempt('u', '5'), newer)
+  assert.equal(attempts.pendingPaymentOrder('u'), 'b')
+})
+
+test('manual adjustment hold prevents a repeated credit and a reversal outside the ledger', async () => {
+  const f = fixture({ tokens: 1 })
+  const order = f.addOrder('a')
+  order.providerOrderId = 'ORD01MADXGY5JZJ14CYVCTQ8DT5PQ'
+  assert.equal((await f.orders.applyApprovedCheckoutOrder(f.remoteOrder('a'))).status, 'manual_review')
+  assert.equal((await f.orders.applyCheckoutOrderReversal(f.remoteOrder('a', 'refunded', 'refunded'))).status, 'manual_review')
+  assert.equal(f.tables.processedPayment.size, 0)
+  assert.equal(f.user().tokens, 1)
+})
+
+test('the Vercel recovery job credits a later approval without a webhook and skips older orders', () => withRemote(async () => {
+  const previous = [process.env.CRON_SECRET, process.env.PAYMENT_RECONCILE_FROM]
+  try {
+    process.env.CRON_SECRET = 'test-scheduler'
+    process.env.PAYMENT_RECONCILE_FROM = '2025-01-01T00:00:00Z'
+    const f = fixture()
+    const old = f.addOrder('old')
+    const later = f.addOrder('later')
+    old.updatedAt = new Date(0)
+    later.createdAt = new Date('2025-02-01T00:00:00Z')
+    later.updatedAt = later.createdAt
+    let calls = 0
+    global.fetch = async (url) => {
+      calls++
+      assert.match(String(url), /mp-later$/)
+      return Response.json(f.remoteOrder('later'))
+    }
+    const run = (headers) => f.load('src/app/api/internal/reconcile-orders/route.ts').GET(new NextRequest('https://example.test/api/internal/reconcile-orders', { headers }))
+    assert.equal((await run()).status, 401)
+    const authorization = { authorization: 'Bearer test-scheduler' }
+    const first = await run(authorization)
+    assert.equal(first.status, 200)
+    assert.equal((await first.json()).resolved, 1)
+    await run(authorization)
+    assert.equal(calls, 1)
+    assert.equal(f.tables.paymentOrder.get('later').status, 'paid')
+    assert.equal(f.tables.paymentOrder.get('old').status, 'pending')
+    assert.equal(f.user().tokens, 1)
+  } finally {
+    for (const [i, name] of ['CRON_SECRET', 'PAYMENT_RECONCILE_FROM'].entries()) {
+      if (previous[i] === undefined) delete process.env[name]
+      else process.env[name] = previous[i]
+    }
+  }
+}))
+
+test('unsupported images receive 415 rather than blocking registration with a 500', async () => {
+  const f = fixture()
+  const signup = f.load('src/app/api/auth/register/route.ts')
+  const response = await signup.POST(request({
+    email: 'new@example.test', password: 'test-password', nombre: 'Test', apellido: 'Test',
+    dniNumero: '1', domicilio: 'Test', nacimiento: '2000-01-01', fechaEmision: '2025-01-01',
+    sexo: 'X', foto: 'data:image/heic;base64,AAAA',
+  }))
+  assert.equal(response.status, 415)
+  assert.equal(f.tables.user.size, 1)
+})
+
+test('background removal normalizes input and rejects an invalid upstream image', async () => {
+  const f = fixture()
+  const route = f.load('src/app/api/remove-bg/route.ts')
+  const sharp = require('sharp')
+  const png = await sharp({ create: { width: 8, height: 8, channels: 4, background: '#33669988' } }).png().toBuffer()
+  const image = `data:image/png;base64,${png.toString('base64')}`
+  const previous = [process.env.FAPIHUB_API_KEY, global.fetch]
+  try {
+    process.env.FAPIHUB_API_KEY = 'unit-test-placeholder'
+    let sent
+    global.fetch = async (_url, { body }) => {
+      sent = body.get('image')
+      return new Response(png, { headers: { 'content-type': 'image/png' } })
+    }
+    const success = await route.POST(request({ image }))
+    assert.equal(success.status, 200)
+    assert.equal(sent.type, 'image/jpeg')
+    assert.equal((await sharp(Buffer.from(await sent.arrayBuffer())).metadata()).format, 'jpeg')
+    assert.match((await success.json()).image, /^data:image\/png;base64,/)
+    global.fetch = async () => Response.json({ unexpected: 'not an image' })
+    assert.equal((await route.POST(request({ image }))).status, 502)
+  } finally {
+    if (previous[0] === undefined) delete process.env.FAPIHUB_API_KEY
+    else process.env.FAPIHUB_API_KEY = previous[0]
+    global.fetch = previous[1]
+  }
+})
 
 test('F08: paid local orders are reconsulted and reversed after a lost webhook', () => withRemote(async () => {
   const f = fixture()

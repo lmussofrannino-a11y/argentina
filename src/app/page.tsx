@@ -1,6 +1,6 @@
 'use client';
 
-import { getPurchaseAttempt, clearPurchaseAttempts, rememberPaymentOrder, pendingPaymentOrder, clearPendingPaymentOrder } from '@/lib/payment-attempt';
+import { getPurchaseAttempt, rememberPaymentOrder, pendingPaymentOrder, clearMatchingPaymentOrder, shouldClearPaymentOrder } from '@/lib/payment-attempt';
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -84,21 +84,29 @@ const MONTHS_ES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP'
 const MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 function resizeImage(base64: string, maxWidth = 1200, maxHeight = 1200): Promise<string> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const unavailable = () => reject(new Error('No se pudo abrir la imagen. Elegí una foto en formato PNG, JPEG o WebP.'));
     const img = new Image();
     img.onload = () => {
-      let { width, height } = img;
-      if (width > maxWidth) { height *= maxWidth / width; width = maxWidth; }
-      if (height > maxHeight) { width *= maxHeight / height; height = maxHeight; }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { resolve(base64); return; }
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL('image/jpeg', 0.92));
+      try {
+        let { naturalWidth: width, naturalHeight: height } = img;
+        if (!width || !height) { unavailable(); return; }
+        if (width > maxWidth) { height *= maxWidth / width; width = maxWidth; }
+        if (height > maxHeight) { width *= maxHeight / height; height = maxHeight; }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(width));
+        canvas.height = Math.max(1, Math.round(height));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { unavailable(); return; }
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const jpeg = canvas.toDataURL('image/jpeg', 0.92);
+        if (!jpeg.startsWith('data:image/jpeg;base64,')) { unavailable(); return; }
+        resolve(jpeg);
+      } catch { unavailable(); }
     };
-    img.onerror = () => resolve(base64);
+    img.onerror = unavailable;
     img.src = base64;
   });
 }
@@ -417,7 +425,6 @@ export default function MiArgentinaApp() {
   const [visitedHomeUserId, setVisitedHomeUserId] = useState<string | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
-  const paymentReturnHandled = useRef<string | null>(null);
 
   const openAccountMenu = () => {
     if (tabView) menuReturnViewRef.current = view as BottomTab;
@@ -605,45 +612,50 @@ export default function MiArgentinaApp() {
     const paymentPending = params.get('payment_pending')
     const orderId = params.get('app_order_id') || params.get('order_id')
 
-    if (paymentSuccess === 'true') {
+    if (paymentSuccess === 'true' || paymentPending === 'true') {
       if (!user?.id) {
         // Preserve the order ID until login completes so the return can be verified.
         setView('login')
         return
       }
 
-      const returnKey = `${user.id}:${orderId || ''}`
-      if (paymentReturnHandled.current === returnKey) return
-      paymentReturnHandled.current = returnKey
-      if (orderId) rememberPaymentOrder(user.id, orderId)
-
-      const body = orderId ? { orderId } : {}
-      void fetch('/api/mercadopago/verify-payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }).then(async (response) => {
-        const data = await response.json()
-        if (response.ok && data.success) {
-          const latestUser = useAppStore.getState().user
-          if (latestUser?.id === user.id) setUser({ ...latestUser, tokens: data.tokens, tokenDebt: data.tokenDebt })
-          clearPendingPaymentOrder(user.id)
-          clearPurchaseAttempts(user.id)
-          window.history.replaceState({}, '', window.location.pathname)
-        } else if (['refunded', 'charged_back', 'partial_refund_review'].includes(data.status)) {
-          clearPendingPaymentOrder(user.id)
-          clearPurchaseAttempts(user.id)
-          window.history.replaceState({}, '', window.location.pathname)
-        } else {
-          paymentReturnHandled.current = null
+      const userId = user.id
+      const targetOrderId = orderId ?? pendingPaymentOrder(userId)
+      if (targetOrderId && !pendingPaymentOrder(userId)) rememberPaymentOrder(userId, targetOrderId)
+      setView('tina', { transition: 'none' })
+      const controller = new AbortController()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const retryDelays = [3000, 8000, 18000]
+      const verify = async (attempt: number) => {
+        try {
+          const response = await fetch('/api/mercadopago/verify-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(targetOrderId ? { orderId: targetOrderId } : {}),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
+          })
+          const data = await response.json()
+          if (controller.signal.aborted || useAppStore.getState().user?.id !== userId) return
+          if (shouldClearPaymentOrder(targetOrderId, data)) {
+            const latest = useAppStore.getState().user
+            if (latest?.id === userId && response.ok && typeof data.tokens === 'number') {
+              setUser({ ...latest, tokens: data.tokens, tokenDebt: data.tokenDebt })
+            }
+            clearMatchingPaymentOrder(userId, targetOrderId)
+            window.history.replaceState({}, '', window.location.pathname)
+            return
+          }
+          if (response.status === 401 || response.status === 429) return
+        } catch { /* The exact order stays available for manual verification. */ }
+        if (targetOrderId && !controller.signal.aborted && attempt < retryDelays.length) {
+          timer = setTimeout(() => { void verify(attempt + 1) }, retryDelays[attempt])
         }
-      }).catch(() => { paymentReturnHandled.current = null }).finally(() => {
-        setView('tina')
-      })
-      return
+      }
+      void verify(0)
+      return () => { controller.abort(); clearTimeout(timer) }
     }
 
-    if (paymentFailure === 'true' || paymentPending === 'true') {
+    if (paymentFailure === 'true') {
       if (user?.id && orderId) rememberPaymentOrder(user.id, orderId)
       setView('tina')
       window.history.replaceState({}, '', window.location.pathname)
@@ -719,6 +731,7 @@ function EditMenu() {
   const [fotoChanged, setFotoChanged] = useState(false);
   const [firmaChanged, setFirmaChanged] = useState(false);
   const [removingBg, setRemovingBg] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sigCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -776,39 +789,45 @@ function EditMenu() {
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || removingBg) return;
+    setPhotoError('');
+    setRemovingBg(true);
+    e.target.value = '';
     try {
       const reader = new FileReader();
       reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        const resized = await resizeImage(base64, 800, 800);
-        setRemovingBg(true);
         try {
-          const cleaned = await removeImageBackground(resized);
+          if (typeof reader.result !== 'string') throw new Error('No se pudo leer la foto.');
+          const resized = await resizeImage(reader.result, 800, 800);
+          const cleaned = await removeImageBackground(resized).catch(() => {
+            setPhotoError('No se pudo quitar el fondo. Se conservó la foto.');
+            return resized;
+          });
           setFoto(cleaned);
           setFotoChanged(true);
-        } catch {
-          setFoto(resized);
-          setFotoChanged(true);
+        } catch (error) {
+          setPhotoError(error instanceof Error ? error.message : 'No se pudo leer la foto.');
         } finally {
           setRemovingBg(false);
         }
       };
       reader.readAsDataURL(file);
     } catch {
-      // fallback: just keep the original
+      setPhotoError('No se pudo leer la foto.');
+      setRemovingBg(false);
     }
   };
 
   const handleRemoveBg = async () => {
     if (!foto || removingBg) return;
+    setPhotoError('');
     setRemovingBg(true);
     try {
       const cleaned = await removeImageBackground(foto);
       setFoto(cleaned);
       setFotoChanged(true);
     } catch {
-      // keep original
+      setPhotoError('No se pudo quitar el fondo. Se conservó la foto.');
     } finally {
       setRemovingBg(false);
     }
@@ -923,7 +942,8 @@ function EditMenu() {
         <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
           <DniPreviewCard nombre={nombre || 'Nombre'} apellido={apellido || 'Apellido'} dniNumero={dniNumero || '00000000'} sexo={sexo} nacimiento={nacimiento} fechaEmision={fechaEmision} foto={foto} firma={firma} tramiteNumero={tramiteNumero} domicilio={domicilio} />
           <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-            <input type="file" ref={fileInputRef} accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+            <input type="file" ref={fileInputRef} accept="image/*" disabled={removingBg} onChange={handlePhotoUpload} style={{ display: 'none' }} />
+            {photoError && <p role="status">{photoError}</p>}
             <button type="button" onClick={() => fileInputRef.current?.click()} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', margin: '0 auto' }}>
               <div style={{ width: '70px', height: '70px', borderRadius: '50%', border: '3px solid #362FC1', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', boxShadow: '0 4px 8px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
                 {foto ? <img src={foto} alt="Foto" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <Camera size={28} color="#362FC1" />}
@@ -1146,19 +1166,23 @@ function RegisterView() {
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || removingBg) return;
     setError(null);
+    setRemovingBg(true);
+    e.target.value = '';
     try {
       const reader = new FileReader();
       reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        const resized = await resizeImage(base64, 800, 800);
-        setRemovingBg(true);
         try {
-          const cleaned = await removeImageBackground(resized);
+          if (typeof reader.result !== 'string') throw new Error('No se pudo leer la foto.');
+          const resized = await resizeImage(reader.result, 800, 800);
+          const cleaned = await removeImageBackground(resized).catch(() => {
+            setError('No se pudo quitar el fondo. Podés registrarte con la foto original.');
+            return resized;
+          });
           setFoto(cleaned);
-        } catch {
-          setFoto(resized);
+        } catch (error) {
+          setError(error instanceof Error ? error.message : 'No se pudo leer la foto.');
         } finally {
           setRemovingBg(false);
         }
@@ -1166,6 +1190,7 @@ function RegisterView() {
       reader.readAsDataURL(file);
     } catch {
       setError('Error al procesar la imagen');
+      setRemovingBg(false);
     }
   };
 
@@ -1184,6 +1209,7 @@ function RegisterView() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (removingBg) return;
     if (password !== confirmPassword) { setError('Las contraseñas no coinciden'); return; }
     if (password.length < 6) { setError('La contraseña debe tener mínimo 6 caracteres'); return; }
     if (!sexo) { setError('Seleccioná tu sexo'); return; }
@@ -3283,15 +3309,18 @@ function TinaView({
   const [remainingTime, setRemainingTime] = useState<string | null>(null);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
 
-  // Refresh user data on mount
+  // A slow initial refresh must not overwrite a more recent activation or payment.
   useEffect(() => {
-    if (!user?.id) return;
-    fetch(`/api/user/${user.id}`).then(res => {
-      if (res.ok) res.json().then(data => {
-        if (data.user) setUser(data.user);
-      });
+    const initial = useAppStore.getState().user;
+    if (!initial?.id) return;
+    const controller = new AbortController();
+    fetch(`/api/user/${encodeURIComponent(initial.id)}`, { cache: 'no-store', signal: controller.signal }).then(async res => {
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!controller.signal.aborted && data.user?.id === initial.id && useAppStore.getState().user === initial) setUser(data.user);
     }).catch(() => {});
-  }, []);
+    return () => controller.abort();
+  }, [user?.id, setUser]);
 
   // Update remaining time every second
   useEffect(() => {
@@ -3339,12 +3368,13 @@ function TinaView({
       })
       const data = await res.json()
       if (!res.ok) {
-        if (data.resolved) clearPurchaseAttempts(user.id)
-        if (data.orderId) rememberPaymentOrder(user.id, data.orderId)
+        if (data.resolved) {
+          clearMatchingPaymentOrder(user.id, data.orderId ?? null, selectedPack)
+        } else if (data.orderId) rememberPaymentOrder(user.id, data.orderId, selectedPack)
         setError(data.detail || data.error || 'Error al crear el pago')
         return
       }
-      rememberPaymentOrder(user.id, data.orderId)
+      rememberPaymentOrder(user.id, data.orderId, selectedPack)
       window.location.href = data.checkout_url
     } catch {
       setError('Error de conexión')
@@ -3367,10 +3397,14 @@ function TinaView({
       const data = await res.json()
       if (!res.ok) { setError(data.error || 'Error al usar token'); return }
 
+      const latest = useAppStore.getState().user
+      if (latest?.id !== user.id) return
       setUser({
-        ...user,
+        ...latest,
         isActive: data.isActive,
         tokens: data.tokensLeft,
+        activatedAt: data.activatedAt,
+        tokenDebt: data.tokenDebt,
       })
       setMessage(data.message || 'Token activado correctamente')
       setTimeout(() => setMessage(null), 5000)
@@ -3388,29 +3422,24 @@ function TinaView({
     setMessage(null)
     try {
       const savedOrderId = pendingPaymentOrder(user.id)
-      let res = await fetch('/api/mercadopago/verify-payment', {
+      const res = await fetch('/api/mercadopago/verify-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(savedOrderId ? { orderId: savedOrderId } : {}),
       })
-      let data = await res.json()
-      if (savedOrderId && [404, 409].includes(res.status) && !['refunded', 'charged_back', 'partial_refund_review'].includes(data.status)) {
-        res = await fetch('/api/mercadopago/verify-payment', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}),
-        })
-        data = await res.json()
-      }
+      const data = await res.json()
+      const latest = useAppStore.getState().user
+      if (latest?.id !== user.id) return
+      if (shouldClearPaymentOrder(savedOrderId, data)) clearMatchingPaymentOrder(user.id, savedOrderId)
       if (!res.ok) {
-        if (['refunded', 'charged_back', 'partial_refund_review'].includes(data.status)) {
-          clearPendingPaymentOrder(user.id)
-          clearPurchaseAttempts(user.id)
-        }
         setError(data.error || data.message || 'No se encontró un pago aprobado')
         return
       }
-      clearPendingPaymentOrder(user.id)
-      clearPurchaseAttempts(user.id)
-      setUser({ ...user, tokens: data.tokens, tokenDebt: data.tokenDebt })
+      if (!shouldClearPaymentOrder(savedOrderId, data)) {
+        setError('La compra sigue pendiente de confirmación.')
+        return
+      }
+      setUser({ ...latest, tokens: data.tokens, tokenDebt: data.tokenDebt })
       setMessage(['refunded', 'charged_back'].includes(data.status)
         ? 'Se actualizó el saldo por una reversión del pago.'
         : data.alreadyProcessed

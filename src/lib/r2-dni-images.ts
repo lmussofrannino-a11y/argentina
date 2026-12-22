@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { parseImageDataUrl } from './image-data'
 
 export type DniImageKind = 'foto' | 'firma'
 
@@ -55,25 +56,6 @@ function getR2Client(config: R2Config): S3Client {
   return cachedClient
 }
 
-function parseImageDataUrl(dataUrl: string): { buffer: Buffer; contentType: string; extension: string } {
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl)
-  if (!match) throw new Error('La imagen debe estar en formato PNG, JPEG o WebP')
-
-  const contentType = match[1]
-  const buffer = Buffer.from(match[2], 'base64')
-  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) {
-    throw new Error('La imagen está vacía o supera el límite de 10 MB')
-  }
-
-  const isPng = contentType === 'image/png' && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-  const isJpeg = contentType === 'image/jpeg' && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
-  const isWebp = contentType === 'image/webp' && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP'
-  if (!isPng && !isJpeg && !isWebp) throw new Error('El contenido de la imagen no coincide con su formato')
-
-  const extension = contentType === 'image/jpeg' ? 'jpg' : contentType.split('/')[1]
-  return { buffer, contentType, extension }
-}
-
 function getImageKey(userId: string, kind: DniImageKind, sha256: string, extension: string): string {
   const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, '_')
   return `${R2_PREFIX}/${safeUserId}/${kind}/${sha256}.${extension}`
@@ -87,7 +69,7 @@ export async function uploadDniImage(
   const config = getR2Config()
   if (!config) throw new Error('Cloudflare R2 no está configurado')
 
-  const { buffer, contentType, extension } = parseImageDataUrl(dataUrl)
+  const { buffer, contentType, extension } = parseImageDataUrl(dataUrl, MAX_IMAGE_BYTES)
   const sha256 = createHash('sha256').update(buffer).digest('hex')
   const key = getImageKey(userId, kind, sha256, extension)
   const client = getR2Client(config)

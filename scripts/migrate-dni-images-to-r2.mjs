@@ -102,6 +102,12 @@ async function verifyStoredObject(key, expectedHash, expectedLength) {
   if (head.Metadata?.sha256 !== expectedHash || head.ContentLength !== expectedLength) {
     throw new Error('El objeto de R2 no coincide con la imagen original')
   }
+  const object = await s3.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, IfMatch: head.ETag }))
+  if (!object.Body || object.ContentLength !== expectedLength) throw new Error('R2 devolvió un objeto incompleto')
+  const contents = Buffer.from(await object.Body.transformToByteArray())
+  if (contents.length !== expectedLength || createHash('sha256').update(contents).digest('hex') !== expectedHash) {
+    throw new Error('Los bytes descargados de R2 no coinciden con la imagen original')
+  }
 }
 
 async function processAsset(row, kind) {

@@ -4,6 +4,8 @@ import { consumeTokenIfExpired } from '@/lib/tokens'
 import { dniPublicSelect, withoutDniImages } from '@/lib/dni-response'
 import { isR2WriteEnabled, uploadDniImage } from '@/lib/r2-dni-images'
 import { getSessionUserId } from '@/lib/auth'
+import { ImageInputError, parseImageDataUrl } from '@/lib/image-data'
+import { readLimitedJson, RequestLimitError } from '@/lib/request-limits'
 
 async function prepareImageUpdate(
   value: unknown,
@@ -40,12 +42,18 @@ export async function PUT(
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
     }
 
-    const body = await request.json()
+    const body = await readLimitedJson(request, 4 * 1024 * 1024)
 
     const {
       nombre, apellido, dniNumero, domicilio, nacimiento,
       fechaEmision, sexo, tramiteNumero, ejemplar, foto, firma,
     } = body
+    for (const field of [nombre, apellido, dniNumero, domicilio, nacimiento, fechaEmision, sexo, tramiteNumero, ejemplar]) {
+      if (field !== undefined && (typeof field !== 'string' || field.length > 500)) {
+        return NextResponse.json({ error: 'Uno de los campos es demasiado largo o no es válido' }, { status: 400 })
+      }
+    }
+    for (const image of [foto, firma]) if (image != null) parseImageDataUrl(image)
 
     const existingDni = await db.dniData.findUnique({
       where: { userId },
@@ -66,19 +74,17 @@ export async function PUT(
     const updatedDni = await db.dniData.update({
       where: { userId },
       data: {
-        nombre: nombre ?? existingDni.nombre,
-        apellido: apellido ?? existingDni.apellido,
-        dniNumero: dniNumero ?? existingDni.dniNumero,
-        domicilio: domicilio ?? existingDni.domicilio,
-        nacimiento: nacimiento ?? existingDni.nacimiento,
-        fechaEmision: fechaEmision ?? existingDni.fechaEmision,
-        sexo: sexo ?? existingDni.sexo,
-        tramiteNumero: tramiteNumero ?? existingDni.tramiteNumero,
-        ejemplar: ejemplar ?? existingDni.ejemplar,
-        foto: fotoUpdate ? fotoUpdate.legacyValue : existingDni.foto,
-        firma: firmaUpdate ? firmaUpdate.legacyValue : existingDni.firma,
-        fotoStorageKey: fotoUpdate ? fotoUpdate.storageKey : existingDni.fotoStorageKey,
-        firmaStorageKey: firmaUpdate ? firmaUpdate.storageKey : existingDni.firmaStorageKey,
+        ...(typeof nombre === 'string' && { nombre }),
+        ...(typeof apellido === 'string' && { apellido }),
+        ...(typeof dniNumero === 'string' && { dniNumero, userId_value: dniNumero }),
+        ...(typeof domicilio === 'string' && { domicilio }),
+        ...(typeof nacimiento === 'string' && { nacimiento }),
+        ...(typeof fechaEmision === 'string' && { fechaEmision }),
+        ...(typeof sexo === 'string' && { sexo }),
+        ...(typeof tramiteNumero === 'string' && { tramiteNumero }),
+        ...(typeof ejemplar === 'string' && { ejemplar }),
+        ...(fotoUpdate && { foto: fotoUpdate.legacyValue, fotoStorageKey: fotoUpdate.storageKey }),
+        ...(firmaUpdate && { firma: firmaUpdate.legacyValue, firmaStorageKey: firmaUpdate.storageKey }),
       },
     })
 
@@ -87,6 +93,7 @@ export async function PUT(
       { status: 200 }
     )
   } catch (error) {
+    if (error instanceof RequestLimitError || error instanceof ImageInputError) return NextResponse.json({ error: error.message }, { status: error.status })
     console.error('Error al actualizar datos de DNI:', error)
     return NextResponse.json(
       { error: 'Error interno del servidor' },

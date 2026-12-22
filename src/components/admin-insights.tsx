@@ -20,8 +20,9 @@ type Detail = {
 type OrderPage = { orders: Order[]; total: number; page: number; pageSize: number }
 
 const statusLabels: Record<string, string> = {
-  pending: 'Pendiente', paid: 'En proceso', approved: 'Aprobada',
-  failed: 'Fallida', partial_refund_review: 'Revisar reembolso parcial',
+  pending: 'Pendiente', paid: 'Acreditada', approved: 'Aprobada',
+  failed: 'Fallida', checkout_closed: 'Checkout cerrado', partial_refund_review: 'Revisar reembolso parcial',
+  refunded: 'Reembolsada', charged_back: 'Contracargo',
 }
 
 const formattedDate = (value: string | null) => value
@@ -151,7 +152,8 @@ export default function AdminInsights({ selectedUserId, onSelectUser, refreshKey
         <label>Estado
           <select value={status} onChange={event => { setStatus(event.target.value); setPage(1); setOrdersLoading(true) }}>
             <option value="all">Todos</option><option value="pending">Pendientes</option>
-            <option value="paid">En proceso</option><option value="approved">Aprobadas</option>
+            <option value="paid">Acreditadas</option><option value="approved">Aprobadas</option>
+            <option value="checkout_closed">Checkout cerrado</option><option value="refunded">Reembolsadas</option><option value="charged_back">Contracargos</option>
             <option value="failed">Fallidas</option><option value="partial_refund_review">Revisar reembolso parcial</option>
           </select>
         </label>

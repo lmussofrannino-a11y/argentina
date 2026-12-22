@@ -3,7 +3,7 @@ import { isAdminRequest } from '@/lib/auth'
 import { db } from '@/lib/db'
 
 const PAGE_SIZE = 20
-const statusOptions = ['all', 'pending', 'approved', 'failed', 'paid', 'partial_refund_review'] as const
+const statusOptions = ['all', 'pending', 'approved', 'failed', 'paid', 'checkout_closed', 'partial_refund_review', 'refunded', 'charged_back'] as const
 
 function parseDay(value: string | null, endOfDay: boolean): Date | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null

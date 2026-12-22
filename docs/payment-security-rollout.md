@@ -13,7 +13,7 @@ Create the new Mercado Pago application as **Checkout Pro → API de Orders**. T
 
 Configure the new app's Webhooks separately for test and production, using the `Order (Mercado Pago)` event and `https://<site-domain>/api/mercadopago/verify-payment`. In Vercel Preview, set `MERCADO_PAGO_ORDERS_ACCESS_TOKEN` and `MERCADO_PAGO_ORDERS_WEBHOOK_SECRET` to the new app's test credentials/signature. Keep Production on its existing credentials until Preview has passed; then set the new app's production credentials in the same two variable names for Production. Do not replace the legacy variables until pending Preferences orders have been reconciled.
 
-The Prisma additions are additive: the provider's order ID is nullable and indexed, so existing payment rows remain valid. The current `npm run build` runs `prisma db push` before generating the client; the SQL migration is also included for environments using Prisma Migrate.
+The provider's order ID is nullable and indexed. `npm run build` generates Prisma and compiles without writing to the database. Apply any future schema changes separately against the intended database before deploying code that requires them.
 
 Pending checkouts created before deployment remain verifiable only when Mercado Pago reports the exact existing catalog amount (ARS 3,000 or ARS 12,000) and the legacy user metadata/reference agree. The old client-provided quantity is not trusted.
 
@@ -41,7 +41,7 @@ Full Mercado Pago refunds and chargebacks reverse the order's unspent token bala
 
 ### Schema deployment
 
-1. Expand the schema before activating new readers: `User.isAdmin`, `ProcessedPayment.creditedQuantity`, checkout creation/recovery fields and the reconciliation, revocation and rate-limit tables. Existing balances/payments are preserved. The current build's `prisma db push` creates these fields/tables but does not install SQL CHECK constraints.
+1. Expand the schema before activating new readers: `User.isAdmin`, `ProcessedPayment.creditedQuantity`, checkout creation/recovery fields and the reconciliation, revocation and rate-limit tables. Existing balances/payments are preserved. The build does not install schema changes or SQL CHECK constraints.
 2. Provision the verified existing admin account from a trusted operator shell: set `ADMIN_USER_ID` to that account's immutable database ID, then run `npm run security:grant-admin` with the intended database configured. The script changes only that account's role; it does not grant privileges from a public email claim. Existing admins will have no admin access until provisioned. Do not run this script against an unverified account.
 3. For deployments using migrations, `20261117120000_payment_audit_fixes/migration.sql` also adds non-negative balance/debt constraints (`NOT VALID` preserves old rows for review while enforcing future writes). Do not blindly run `migrate deploy` against a database maintained only with `db push`: establish migration history first. If using `db push`, install the two CHECK constraints separately through the trusted database workflow after reviewing existing data.
 4. Activate the patched app and drain old workers so balance writers consistently use the user lock. Verify checkout retry recovery, a signed webhook, manual verification, copied-cookie rejection after logout, and the provisioned admin role in an isolated environment before production cutover.
@@ -54,4 +54,11 @@ These schema additions are non-destructive and should be retained during rollbac
 
 ### Regression verification
 
-Run `npm run test:payments`. The regression suite executes production modules with a deterministic in-memory Prisma-shaped adapter and per-user row locks. It covers concurrency, rollback, delayed approvals, partial-to-final reversals, historical NULL rows, verified merchant-order association, webhook recovery, manual sweeps, stable checkout retries, administrative roles, session revocation, body/rate limits and signature parsing. It uses no live database or credentials. Run a separate isolated PostgreSQL integration check before claiming real-database concurrency has been verified. Local gates are `prisma validate`, `prisma generate`, `tsc --noEmit`, `next build --webpack` and `git diff --check`; do not use the production `npm run build` as a local check because it executes `db push`.
+Run `npm run test:payments`. The regression suite executes production modules with a deterministic in-memory Prisma-shaped adapter and per-user row locks. It uses no live database or credentials. Run a separate isolated PostgreSQL integration check before claiming real-database concurrency has been verified. Local gates include `npm run build` and `git diff --check`.
+
+### Pending Orders recovery
+
+- Set `CRON_SECRET` privately as a Vercel Production environment variable. Vercel sends it as the bearer token to `/api/internal/reconcile-orders`.
+- Set `PAYMENT_RECONCILE_FROM` to the UTC cutover in ISO format (ending in `Z`). Only pending Orders created from that point are automatically visited. Do not backdate this past manual adjustments without consulting their ledger records. No schema change is required by this job.
+- The repository schedules a daily fallback on Vercel at 07:17 UTC. Each invocation checks up to eight ready pending Orders with a time budget, giving older unchecked rows priority. Webhooks and verification on return are the immediate paths. If volume requires, configure a more frequent schedule compatible with the hosting plan and monitor `mp.reconcile.*` warnings and errors.
+- The incident order manually handled on Dec 22 at 00:43 is held from automated credits and reversals. Keep the hold until the manual movement is matched to the original Order in the ledger. Its hold is not a claim that its remote state is paid.

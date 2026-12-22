@@ -1,4 +1,6 @@
 import { db, lockUserForTokenUpdate } from '@/lib/db'
+import { manualPaymentReviewResult, requiresManualPaymentReview } from '@/lib/manual-payment-review'
+import type { PaymentProcessingResult } from '@/lib/payment-processing'
 
 export type MercadoPagoCheckoutOrder = {
   id: string
@@ -33,6 +35,7 @@ export async function fetchMercadoPagoOrder(orderId: string, signal?: AbortSigna
 }
 
 export async function applyApprovedCheckoutOrder(order: MercadoPagoCheckoutOrder) {
+  if (requiresManualPaymentReview(order.id, order.external_reference)) return manualPaymentReviewResult
   if (getCheckoutOrderReversalStatus(order)) {
     const result = await applyCheckoutOrderReversal(order)
     return { ...result, success: false, message: result.message ?? 'La order tiene una reversión y no puede acreditarse' }
@@ -87,7 +90,7 @@ export async function applyApprovedCheckoutOrder(order: MercadoPagoCheckoutOrder
     }
 
     const claimedOrder = await transaction.paymentOrder.updateMany({
-      where: { id: localOrder.id, providerOrderId, status: 'pending' },
+      where: { id: localOrder.id, providerOrderId, status: { in: ['pending', 'checkout_closed'] } },
       data: { status: 'paid' },
     })
     if (claimedOrder.count !== 1) {
@@ -156,6 +159,7 @@ export function getCheckoutOrderReversalStatus(order: MercadoPagoCheckoutOrder) 
 }
 
 export async function applyCheckoutOrderReversal(order: MercadoPagoCheckoutOrder) {
+  if (requiresManualPaymentReview(order.id, order.external_reference)) return manualPaymentReviewResult
   const reversalStatus = getCheckoutOrderReversalStatus(order)
   const isPartialRefund = reversalStatus === 'partial_refund_review'
   if (!reversalStatus) {
@@ -182,7 +186,7 @@ export async function applyCheckoutOrderReversal(order: MercadoPagoCheckoutOrder
     return db.$transaction(async (transaction) => {
       await lockUserForTokenUpdate(transaction, localOrder.userId)
       const claimed = await transaction.paymentOrder.updateMany({
-        where: { id: localOrder.id, providerOrderId, status: { in: ['pending', 'paid'] } },
+        where: { id: localOrder.id, providerOrderId, status: { in: ['pending', 'checkout_closed', 'paid'] } },
         data: { status: 'partial_refund_review' },
       })
       if (claimed.count !== 1) {
@@ -211,7 +215,7 @@ export async function applyCheckoutOrderReversal(order: MercadoPagoCheckoutOrder
       where: {
         id: localOrder.id,
         providerOrderId,
-        status: { in: ['pending', 'paid', 'partial_refund_review'] },
+        status: { in: ['pending', 'checkout_closed', 'paid', 'partial_refund_review'] },
       },
       data: { status: reversalStatus },
     })
@@ -272,4 +276,20 @@ export async function applyCheckoutOrderReversal(order: MercadoPagoCheckoutOrder
       tokenDebt: user.tokenDebt + remainingDebt,
     }
   })
+}
+
+export async function reconcileCheckoutOrder(order: MercadoPagoCheckoutOrder): Promise<PaymentProcessingResult | null> {
+  if (requiresManualPaymentReview(order.id, order.external_reference)) return manualPaymentReviewResult
+  if (getCheckoutOrderReversalStatus(order)) return applyCheckoutOrderReversal(order)
+  if (order.status === 'processed' && order.status_detail === 'accredited') return applyApprovedCheckoutOrder(order)
+  if (['canceled', 'expired', 'failed'].includes(order.status ?? '') && order.external_reference) {
+    const closed = await db.paymentOrder.updateMany({
+      where: { id: order.external_reference, providerOrderId: order.id, status: 'pending' },
+      data: { status: 'checkout_closed' },
+    })
+    if (closed.count || await db.paymentOrder.findFirst({
+      where: { id: order.external_reference, providerOrderId: order.id, status: 'checkout_closed' },
+    })) return { success: false, alreadyProcessed: false, status: 'checkout_closed', message: 'El checkout se cerró sin completar el pago.' }
+  }
+  return null
 }

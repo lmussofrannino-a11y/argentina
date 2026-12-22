@@ -1,0 +1,4 @@
+{
+  "installCommand": "npm ci",
+  "crons": [{ "path": "/api/internal/reconcile-orders", "schedule": "17 7 * * *" }]
+}

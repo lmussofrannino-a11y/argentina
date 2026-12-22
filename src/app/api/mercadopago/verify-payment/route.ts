@@ -3,11 +3,10 @@ import { db } from '@/lib/db'
 import { getSessionUserId } from '@/lib/auth'
 import { enforceRateLimit, readLimitedJson, RequestLimitError } from '@/lib/request-limits'
 import {
-  applyApprovedCheckoutOrder,
-  applyCheckoutOrderReversal,
   fetchMercadoPagoOrder,
-  getCheckoutOrderReversalStatus,
+  reconcileCheckoutOrder,
 } from '@/lib/checkout-order-processing'
+import { manualPaymentReviewResult, requiresManualPaymentReview } from '@/lib/manual-payment-review'
 import {
   applyApprovedPayment,
   applyLegacyApprovedPayment,
@@ -52,24 +51,29 @@ async function verifySingleOrder(userId: string, requestedOrderId: string, signa
 
   if (!order) return NextResponse.json({ error: 'No se encontró una orden pendiente' }, { status: 404 })
 
+  if (requiresManualPaymentReview(order.providerOrderId, order.id)) {
+    return NextResponse.json({ ...manualPaymentReviewResult, orderId: order.id }, { status: 409 })
+  }
+
   if (order.providerOrderId) {
     const remoteOrder = await fetchMercadoPagoOrder(order.providerOrderId, signal)
     if (!remoteOrder || remoteOrder.id !== order.providerOrderId) {
       return NextResponse.json({ error: 'No se pudo consultar la order en Mercado Pago' }, { status: 502 })
     }
 
-    if (remoteOrder.status === 'processed' && remoteOrder.status_detail === 'accredited' && !getCheckoutOrderReversalStatus(remoteOrder)) {
-      const result = await applyApprovedCheckoutOrder(remoteOrder)
-      return NextResponse.json(result, { status: result.success ? 200 : 409 })
+    if (remoteOrder.external_reference !== order.id) {
+      console.warn('mp.verify.order_reference_mismatch', { orderId: order.id })
+      return NextResponse.json({ error: 'No se pudo asociar el pago con esta orden', orderId: order.id }, { status: 409 })
     }
-    if (getCheckoutOrderReversalStatus(remoteOrder)) {
-      const result = await applyCheckoutOrderReversal(remoteOrder)
-      return NextResponse.json(result, { status: result.success ? 200 : 409 })
+    const result = await reconcileCheckoutOrder(remoteOrder)
+    if (result) {
+      return NextResponse.json({ ...result, orderId: order.id }, { status: result.success ? 200 : 409 })
     }
     return NextResponse.json({
       error: 'El pago todavía no está aprobado',
       status: remoteOrder.status,
       status_detail: remoteOrder.status_detail,
+      orderId: order.id,
       success: false,
     }, { status: 409 })
   }
@@ -102,9 +106,9 @@ async function verifySingleOrder(userId: string, requestedOrderId: string, signa
     if (summary?.id == null) continue
 
     const payment = await fetchMercadoPagoPayment(summary.id, signal)
-    if (!payment) continue
+    if (!payment || String(payment.id) !== String(summary.id) || payment.external_reference !== order.id) continue
     const result = getPaymentReversalStatus(payment) ? await applyPaymentReversal(payment) : await applyApprovedPayment(payment)
-    if (result.success || result.status) return NextResponse.json({ ...result, error: result.message }, { status: result.success ? 200 : 409 })
+    if (result.success || result.status) return NextResponse.json({ ...result, orderId: order.id, error: result.message }, { status: result.success ? 200 : 409 })
     console.warn('Approved Mercado Pago payment did not match its order:', result.message)
   }
 
@@ -144,7 +148,7 @@ async function verifyLegacyPayment(userId: string, signal: AbortSignal) {
     signal.throwIfAborted()
     if (summary?.id == null) continue
     const payment = await fetchMercadoPagoPayment(summary.id, signal)
-    if (!payment) continue
+    if (!payment || String(payment.id) !== String(summary.id)) continue
     if (payment.external_reference !== userId) continue
     const result = getPaymentReversalStatus(payment) ? await applyLegacyPaymentReversal(payment) : await applyLegacyApprovedPayment(payment, userId)
     if (result.success && !result.alreadyProcessed) return NextResponse.json(result)
@@ -162,13 +166,22 @@ async function acknowledgeProcessing(provider: string, resourceId: string, resul
     await db.paymentReconciliationIssue.updateMany({ where: { id }, data: { status: 'resolved' } })
     return NextResponse.json({ received: true })
   }
-  const review = result.status === 'partial_refund_review'
+  const review = result.status === 'partial_refund_review' || result.status === 'manual_review'
   await db.paymentReconciliationIssue.upsert({
     where: { id },
     create: { id, provider, resourceId, reason: result.message ?? 'No se pudo conciliar', status: review ? 'review' : 'retry' },
     update: { reason: result.message ?? 'No se pudo conciliar', status: review ? 'review' : 'retry', attempts: { increment: 1 } },
   })
   return NextResponse.json({ received: review, error: review ? undefined : 'Conciliación pendiente; reintentar' }, { status: review ? 200 : 503 })
+}
+
+async function retrySignedWebhook(provider: string, resourceId: string) {
+  console.error('mp.webhook.processing_failed', { topic: provider, resourceId })
+  try {
+    return await acknowledgeProcessing(provider, resourceId, { success: false, alreadyProcessed: false, message: 'No se pudo completar la conciliación del webhook' })
+  } catch {
+    return NextResponse.json({ error: 'Conciliación pendiente; reintentar' }, { status: 503 })
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -199,22 +212,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Webhook de Orders no configurado' }, { status: 503 })
     }
     if (!isValidMercadoPagoWebhook(request, dataId, webhookSecret)) {
+      console.warn('mp.webhook.signature_rejected', { topic: 'order' })
       return NextResponse.json({ error: 'Firma de notificación inválida' }, { status: 401 })
     }
 
-    const order = await fetchMercadoPagoOrder(dataId)
-    if (!order || order.id !== dataId) {
-      return NextResponse.json({ error: 'No se pudo verificar la order en Mercado Pago' }, { status: 502 })
+    try {
+      const order = await fetchMercadoPagoOrder(dataId)
+      if (!order || order.id !== dataId) return await acknowledgeProcessing('orders', dataId, { success: false, alreadyProcessed: false, message: 'No se pudo consultar la orden en Mercado Pago' })
+      const result = await reconcileCheckoutOrder(order)
+      if (result) return await acknowledgeProcessing('orders', dataId, result.status === 'checkout_closed' ? { ...result, alreadyProcessed: true } : result)
+      return NextResponse.json({ received: true })
+    } catch {
+      return retrySignedWebhook('orders', dataId)
     }
-
-    if (order.status === 'processed' && order.status_detail === 'accredited' && !getCheckoutOrderReversalStatus(order)) {
-      const result = await applyApprovedCheckoutOrder(order)
-      return acknowledgeProcessing('orders', dataId, result)
-    } else if (getCheckoutOrderReversalStatus(order)) {
-      const result = await applyCheckoutOrderReversal(order)
-      return acknowledgeProcessing('orders', dataId, result)
-    }
-    return NextResponse.json({ received: true })
   }
 
   if (type === 'payment' && data && typeof data === 'object' && 'id' in data) {
@@ -227,28 +237,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Webhook de Mercado Pago no configurado' }, { status: 503 })
     }
     if (!isValidMercadoPagoWebhook(request, String(dataId))) {
+      console.warn('mp.webhook.signature_rejected', { topic: 'payment' })
       return NextResponse.json({ error: 'Firma de notificación inválida' }, { status: 401 })
     }
 
-    const payment = await fetchMercadoPagoPayment(dataId)
-    if (!payment || String(payment.id) !== String(dataId)) {
-      return NextResponse.json({ error: 'No se pudo verificar el pago en Mercado Pago' }, { status: 502 })
-    }
-
-    if (payment.status === 'approved' && !getPaymentReversalStatus(payment)) {
-      let result = await applyApprovedPayment(payment)
-      if (!result.success && result.message === 'Orden de pago no encontrada' && payment.external_reference) {
-        result = await applyLegacyApprovedPayment(payment, payment.external_reference)
+    try {
+      const payment = await fetchMercadoPagoPayment(dataId)
+      if (!payment || String(payment.id) !== String(dataId)) return await retrySignedWebhook('payments', String(dataId))
+      if (payment.status === 'approved' && !getPaymentReversalStatus(payment)) {
+        let result = await applyApprovedPayment(payment)
+        if (!result.success && result.message === 'Orden de pago no encontrada' && payment.external_reference) {
+          result = await applyLegacyApprovedPayment(payment, payment.external_reference)
+        }
+        return await acknowledgeProcessing('payments', String(dataId), result)
+      } else if (getPaymentReversalStatus(payment)) {
+        let result = await applyPaymentReversal(payment)
+        if (!result.success && result.message === 'La reversión no coincide con una orden pagada') {
+          result = await applyLegacyPaymentReversal(payment)
+        }
+        return await acknowledgeProcessing('payments', String(dataId), result)
       }
-      return acknowledgeProcessing('payments', String(dataId), result)
-    } else if (getPaymentReversalStatus(payment)) {
-      let result = await applyPaymentReversal(payment)
-      if (!result.success && result.message === 'La reversión no coincide con una orden pagada') {
-        result = await applyLegacyPaymentReversal(payment)
-      }
-      return acknowledgeProcessing('payments', String(dataId), result)
+      return NextResponse.json({ received: true })
+    } catch {
+      return retrySignedWebhook('payments', String(dataId))
     }
-    return NextResponse.json({ received: true })
   }
 
   if (type === 'payment') {
@@ -256,10 +268,12 @@ export async function POST(request: NextRequest) {
   }
   if (typeof type === 'string') return NextResponse.json({ received: true })
 
-  const userId = await getSessionUserId(request)
-  if (!userId) return NextResponse.json({ error: 'Iniciá sesión para verificar el pago' }, { status: 401 })
-
   try {
+    const userId = await getSessionUserId(request)
+    if (!userId) {
+      console.info('mp.verify.no_session')
+      return NextResponse.json({ error: 'Iniciá sesión para verificar el pago' }, { status: 401 })
+    }
     await enforceRateLimit('verify-payment', userId, 20, 5 * 60 * 1000)
     const signal = AbortSignal.timeout(20000)
     const orderResponse = await verifyPendingOrder(userId, body.orderId, signal)

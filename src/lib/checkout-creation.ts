@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { getSessionUserId } from '@/lib/auth'
 import { getPaymentPack } from '@/lib/payment-catalog'
 import { enforceRateLimit, readLimitedJson, RequestLimitError } from '@/lib/request-limits'
+import { requiresManualPaymentReview } from '@/lib/manual-payment-review'
 
 type Provider = 'orders' | 'preferences'
 
@@ -41,7 +42,7 @@ export async function createCheckout(request: NextRequest, provider: Provider) {
     if (order.userId !== userId || order.packId !== pack.id) {
       return NextResponse.json({ error: 'Este intento pertenece a otro paquete' }, { status: 409 })
     }
-    if (order.status !== 'pending') return NextResponse.json({ error: 'Este intento ya terminó. Iniciá una compra nueva.', resolved: true, orderId: id }, { status: 409 })
+    if (order.status !== 'pending' || requiresManualPaymentReview(order.providerOrderId, order.id)) return NextResponse.json({ error: 'Este intento ya terminó. Iniciá una compra nueva.', resolved: true, orderId: id }, { status: 409 })
 
     const respond = (checkoutUrl: string, providerId: string) => NextResponse.json(provider === 'orders'
       ? { checkout_url: checkoutUrl, orderId: id }
