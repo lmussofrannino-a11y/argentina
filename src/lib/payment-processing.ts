@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { InvalidWebhookSignatureError, WebhookSignatureValidator } from 'mercadopago'
 import { NextRequest } from 'next/server'
 import { db, lockUserForTokenUpdate } from '@/lib/db'
 import { PAYMENT_PACKS } from '@/lib/payment-catalog'
@@ -76,39 +76,46 @@ export async function fetchMercadoPagoPayment(paymentId: string | number, signal
   return payment as MercadoPagoPayment
 }
 
-export function isValidMercadoPagoWebhook(
+export function getMercadoPagoWebhookRejection(
   request: NextRequest,
   dataId: string,
   secret = process.env.MERCADO_PAGO_WEBHOOK_SECRET,
-): boolean {
+) {
   const requestId = request.headers.get('x-request-id')
   const signatureHeader = request.headers.get('x-signature')
-  if (!secret || !requestId || !signatureHeader) return false
+  if (!secret) return 'MissingSecret'
+  if (!requestId) return 'MissingRequestId'
+  if (!signatureHeader) return 'MissingSignatureHeader'
 
-  const values: Record<string, string> = {}
+  const values = new Map<string, string>()
   for (const part of signatureHeader.split(',')) {
     const separator = part.indexOf('=')
-    if (separator < 1) return false
-    const key = part.slice(0, separator).trim()
+    if (separator < 1) return 'MalformedSignatureHeader'
+    const key = part.slice(0, separator).trim().toLowerCase()
     const value = part.slice(separator + 1).trim()
-    if (!value || Object.hasOwn(values, key)) return false
-    values[key] = value
+    if (!key || !value || values.has(key)) return 'MalformedSignatureHeader'
+    values.set(key, value)
   }
-  if (!/^\d{10}(\d{3})?$/.test(values.ts ?? '') || !/^[a-f0-9]{64}$/.test(values.v1 ?? '')) return false
-  const timestampMs = Number(values.ts) * (values.ts.length === 10 ? 1000 : 1)
+  const ts = values.get('ts')
+  const signature = values.get('v1')
+  if (!ts) return 'MissingTimestamp'
+  if (!signature) return 'MissingHash'
+  if (!/^\d{10}(\d{3})?$/.test(ts) || !/^[a-f0-9]{64}$/.test(signature)) return 'MalformedSignatureHeader'
+  const timestampMs = Number(ts) * (ts.length === 10 ? 1000 : 1)
   // Explicit bounded replay policy: allow delayed delivery/retries for seven
   // days, and at most five minutes of future clock skew. Credits remain idempotent.
-  if (timestampMs < Date.now() - 7 * 24 * 60 * 60 * 1000 || timestampMs > Date.now() + 5 * 60 * 1000) return false
+  const now = Date.now()
+  if (timestampMs < now - 7 * 24 * 60 * 60 * 1000 || timestampMs > now + 5 * 60 * 1000) return 'TimestampOutOfTolerance'
 
-  const manifest = `id:${dataId.toLowerCase()};request-id:${requestId};ts:${values.ts};`
-  const expected = createHmac('sha256', secret).update(manifest).digest()
-  let supplied: Buffer
   try {
-    supplied = Buffer.from(values.v1, 'hex')
-  } catch {
-    return false
+    // Orders requires lowercase in the signature input, but the API lookup uses the original ID.
+    // Keep the asymmetric time policy above instead of the SDK's symmetric millisecond window.
+    WebhookSignatureValidator.validate({ xSignature: signatureHeader, xRequestId: requestId, dataId: dataId.toLowerCase(), secret })
+    return null
+  } catch (error) {
+    if (error instanceof InvalidWebhookSignatureError) return error.reason
+    throw error
   }
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected)
 }
 
 export async function applyApprovedPayment(payment: MercadoPagoPayment): Promise<{

@@ -55,6 +55,7 @@ export async function GET(request: NextRequest) {
         }
       }))
     }
+    console.info('mp.reconcile.batch_finished', summary)
     return NextResponse.json(summary, { status: summary.errors ? 503 : 200, headers: { 'Cache-Control': 'no-store' } })
   } catch {
     console.error('mp.reconcile.batch_failed')

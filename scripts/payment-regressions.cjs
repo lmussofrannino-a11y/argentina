@@ -582,17 +582,50 @@ test('F11: body limits work without Content-Length and rate limits reject excess
   await assert.rejects(limits.enforceRateLimit('test', 'actor', 2, 60000), { status: 429 })
 })
 
-test('F12: signed webhooks enforce timestamp bounds, unique keys and canonical hex', () => {
+test('F12: webhook validation reports reasons and preserves timestamp and header rules', () => {
   const f = fixture()
   const valid = signedHeaders('123', 'test-secret')
-  const check = (headers) => f.payments.isValidMercadoPagoWebhook(request({}, headers), '123', 'test-secret')
-  assert.equal(check(valid), true)
-  assert.equal(check(signedHeaders('123', 'test-secret', String(Date.now()))), true)
-  assert.equal(check(signedHeaders('123', 'test-secret', String(Math.floor(Date.now() / 1000) - 8 * 86400))), false)
-  assert.equal(check(signedHeaders('123', 'test-secret', String(Math.floor(Date.now() / 1000) + 600))), false)
-  assert.equal(check({ ...valid, 'x-signature': `${valid['x-signature']},ts=123` }), false)
-  assert.equal(check({ ...valid, 'x-signature': `${valid['x-signature']}00` }), false)
+  const check = (headers) => f.payments.getMercadoPagoWebhookRejection(request({}, headers), '123', 'test-secret')
+  assert.equal(check(valid), null)
+  assert.equal(check(signedHeaders('123', 'test-secret', String(Date.now()))), null)
+  assert.equal(check(signedHeaders('123', 'wrong-test-secret')), 'SignatureMismatch')
+  assert.equal(check({ 'x-request-id': 'test-request' }), 'MissingSignatureHeader')
+  assert.equal(check(signedHeaders('123', 'test-secret', String(Math.floor(Date.now() / 1000) - 8 * 86400))), 'TimestampOutOfTolerance')
+  assert.equal(check(signedHeaders('123', 'test-secret', String(Math.floor(Date.now() / 1000) + 600))), 'TimestampOutOfTolerance')
+  assert.equal(check({ ...valid, 'x-signature': `${valid['x-signature']},TS=123` }), 'MalformedSignatureHeader')
+  assert.equal(check({ ...valid, 'x-signature': `${valid['x-signature']}00` }), 'MalformedSignatureHeader')
 })
+
+test('Checkout Pro Orders: a late approval after temporary lookup failure and repeated delivery credits exactly once', () => withRemote(async () => {
+  const f = fixture()
+  const order = f.addOrder('recent')
+  order.providerOrderId = 'ORD-SANDBOX-TEST'
+  const route = f.load('src/app/api/mercadopago/verify-payment/route.ts')
+  const webhook = () => new NextRequest(`https://example.test/api/mercadopago/verify-payment?data.id=${order.providerOrderId}&type=order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...signedHeaders(order.providerOrderId, 'unit-test-placeholder') },
+    body: JSON.stringify({ type: 'order', action: 'order.processed', data: { id: order.providerOrderId } }),
+  })
+  let state = 'created'
+  global.fetch = async (url) => {
+    assert.equal(String(url), `https://api.mercadopago.com/v1/orders/${order.providerOrderId}`)
+    if (state === 'unavailable') return new Response(null, { status: 503 })
+    return Response.json(state === 'created' ? f.remoteOrder(order.id, 'created', 'created') : f.remoteOrder(order.id))
+  }
+  assert.equal((await route.POST(request({ orderId: order.id }))).status, 409)
+  state = 'unavailable'
+  assert.equal((await route.POST(webhook())).status, 503)
+  const issueId = `orders:${order.providerOrderId}`
+  assert.equal(f.tables.paymentReconciliationIssue.get(issueId).status, 'retry')
+  assert.equal(f.user().tokens, 0)
+  state = 'approved'
+  assert.equal((await route.POST(webhook())).status, 200)
+  assert.equal((await route.POST(webhook())).status, 200)
+  assert.equal(f.tables.paymentReconciliationIssue.get(issueId).status, 'resolved')
+  assert.equal(f.tables.paymentOrder.get(order.id).status, 'paid')
+  assert.equal(f.tables.processedPayment.size, 1)
+  assert.equal(f.user().tokens, 1)
+}))
 
 test('F06: partial reviews are durable and a late partial event cannot reopen a final reversal', () => withRemote(async () => {
   const f = fixture()

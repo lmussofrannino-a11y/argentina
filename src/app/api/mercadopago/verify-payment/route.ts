@@ -13,7 +13,7 @@ import {
   applyLegacyPaymentReversal,
   applyPaymentReversal,
   fetchMercadoPagoPayment,
-  isValidMercadoPagoWebhook,
+  getMercadoPagoWebhookRejection,
   getPaymentReversalStatus,
 } from '@/lib/payment-processing'
 
@@ -211,8 +211,9 @@ export async function POST(request: NextRequest) {
       console.error('MERCADO_PAGO_ORDERS_WEBHOOK_SECRET is not configured')
       return NextResponse.json({ error: 'Webhook de Orders no configurado' }, { status: 503 })
     }
-    if (!isValidMercadoPagoWebhook(request, dataId, webhookSecret)) {
-      console.warn('mp.webhook.signature_rejected', { topic: 'order' })
+    const rejection = getMercadoPagoWebhookRejection(request, dataId, webhookSecret)
+    if (rejection) {
+      console.warn('mp.webhook.signature_rejected', { topic: 'order', reason: rejection, idSource: queryDataId ? 'query' : 'body' })
       return NextResponse.json({ error: 'Firma de notificación inválida' }, { status: 401 })
     }
 
@@ -220,7 +221,12 @@ export async function POST(request: NextRequest) {
       const order = await fetchMercadoPagoOrder(dataId)
       if (!order || order.id !== dataId) return await acknowledgeProcessing('orders', dataId, { success: false, alreadyProcessed: false, message: 'No se pudo consultar la orden en Mercado Pago' })
       const result = await reconcileCheckoutOrder(order)
-      if (result) return await acknowledgeProcessing('orders', dataId, result.status === 'checkout_closed' ? { ...result, alreadyProcessed: true } : result)
+      if (result) {
+        if (result.success && order.status === 'processed' && order.status_detail === 'accredited' && !result.status) {
+          console.info('mp.webhook.order_credit', { providerOrderId: dataId, alreadyProcessed: result.alreadyProcessed })
+        }
+        return await acknowledgeProcessing('orders', dataId, result.status === 'checkout_closed' ? { ...result, alreadyProcessed: true } : result)
+      }
       return NextResponse.json({ received: true })
     } catch {
       return retrySignedWebhook('orders', dataId)
@@ -236,8 +242,9 @@ export async function POST(request: NextRequest) {
       console.error('MERCADO_PAGO_WEBHOOK_SECRET is not configured')
       return NextResponse.json({ error: 'Webhook de Mercado Pago no configurado' }, { status: 503 })
     }
-    if (!isValidMercadoPagoWebhook(request, String(dataId))) {
-      console.warn('mp.webhook.signature_rejected', { topic: 'payment' })
+    const rejection = getMercadoPagoWebhookRejection(request, String(dataId))
+    if (rejection) {
+      console.warn('mp.webhook.signature_rejected', { topic: 'payment', reason: rejection })
       return NextResponse.json({ error: 'Firma de notificación inválida' }, { status: 401 })
     }
 
