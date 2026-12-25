@@ -94,11 +94,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const existingUser = await db.user.findFirst({
-      where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
-    })
+    const existingUsers = await db.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "User" WHERE LOWER("email") = LOWER(${normalizedEmail}) LIMIT 1
+    `
 
-    if (existingUser) {
+    if (existingUsers.length > 0) {
       return NextResponse.json(
         { error: 'Ya existe un usuario con ese email' },
         { status: 409 }

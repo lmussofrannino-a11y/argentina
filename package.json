@@ -15,6 +15,8 @@
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:local:setup": "node --env-file=.env.localdb node_modules/prisma/build/index.js generate --schema=prisma/schema.local.prisma && node --env-file=.env.localdb node_modules/prisma/build/index.js db push --schema=prisma/schema.local.prisma",
+    "dev:local-db": "next dev -p 3000 --hostname 0.0.0.0 --webpack",
     "db:reset": "prisma migrate reset",
     "storage:migrate-dni-images": "node --env-file=.env --env-file=.env.local --env-file=.env.migration.local scripts/migrate-dni-images-to-r2.mjs",
     "security:hash-legacy-passwords": "node --env-file=.env --env-file=.env.local scripts/hash-legacy-passwords.mjs"

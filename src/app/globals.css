@@ -472,6 +472,46 @@ body:has(.app-viewport--tabs) {
   outline-offset: -3px;
 }
 
+.DNI_imgs,
+.DNI_back {
+  container-type: inline-size;
+}
+
+.DNI_imgs [style*="font-size: 6px"],
+.DNI_back [style*="font-size: 6px"] {
+  font-size: clamp(5px, calc(100cqw * 0.016393), 6px) !important;
+}
+
+.DNI_imgs [style*="font-size: 7.5px"],
+.DNI_back [style*="font-size: 7.5px"] {
+  font-size: clamp(6px, calc(100cqw * 0.020492), 7.5px) !important;
+}
+
+.DNI_imgs [style*="font-size: 8px"],
+.DNI_back [style*="font-size: 8px"] {
+  font-size: clamp(6px, calc(100cqw * 0.021858), 8px) !important;
+}
+
+.DNI_imgs [style*="font-size: 10px"],
+.DNI_back [style*="font-size: 10px"] {
+  font-size: clamp(7px, calc(100cqw * 0.027322), 10px) !important;
+}
+
+.DNI_imgs [style*="font-size: 11px"],
+.DNI_back [style*="font-size: 11px"] {
+  font-size: clamp(8px, calc(100cqw * 0.030055), 11px) !important;
+}
+
+.DNI_imgs [style*="font-size: 12px"],
+.DNI_back [style*="font-size: 12px"] {
+  font-size: clamp(9px, calc(100cqw * 0.032787), 12px) !important;
+}
+
+.DNI_imgs [style*="font-size: 15px"],
+.DNI_back [style*="font-size: 15px"] {
+  font-size: clamp(11px, calc(100cqw * 0.040984), 15px) !important;
+}
+
 .turnos-view {
   --documents-unit: calc(100cqw / 440);
   --turnos-unit: var(--documents-unit);

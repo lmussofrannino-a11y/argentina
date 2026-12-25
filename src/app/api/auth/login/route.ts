@@ -39,13 +39,18 @@ export async function POST(request: NextRequest) {
       dni: { select: dniPublicSelect },
     } as const
 
-    const user = await db.user.findUnique({
+    const normalizedUser = await db.user.findUnique({
       where: { email: normalizedEmail },
       select: loginSelect,
-    }) ?? await db.user.findFirst({
-      where: { email: { equals: email.trim(), mode: 'insensitive' } },
-      select: loginSelect,
     })
+    const legacyUserIds = normalizedUser
+      ? []
+      : await db.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "User" WHERE LOWER("email") = LOWER(${email.trim()}) LIMIT 1
+        `
+    const user = normalizedUser ?? (legacyUserIds[0]
+      ? await db.user.findUnique({ where: { id: legacyUserIds[0].id }, select: loginSelect })
+      : null)
 
     if (!user) {
       return NextResponse.json(

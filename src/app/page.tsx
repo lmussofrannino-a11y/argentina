@@ -1424,7 +1424,7 @@ function DniPreviewCard({ nombre, apellido, dniNumero, sexo, nacimiento, fechaEm
           <div className="DNI_back" style={{ aspectRatio: '1320 / 833', position: 'relative', width: '100%', backfaceVisibility: 'hidden', zIndex: 1 }}>
             <img src="/dorso.webp" alt="back dni" style={{ objectFit: 'contain', width: '100%' }} />
             <div style={{ position: 'absolute', top: '5%', left: '2%', right: '2%', color: '#000', fontFamily: DNI_FONT, fontSize: '11px', lineHeight: 1.2 }}>
-              <div style={{ whiteSpace: 'pre', overflowWrap: 'normal' }}>
+              <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                 <span>DOMICILIO: </span>
                 <span>{(domicilio || '-').toUpperCase()}</span>
               </div>
@@ -2227,7 +2227,7 @@ function DniViewerView() {
 
                     {/* DOMICILIO */}
                     <div style={{ position: 'absolute', top: '5%', left: '2%', right: '2%', color: '#000', fontFamily: DNI_FONT, fontSize: '11px', lineHeight: 1.2 }}>
-                      <div style={{ whiteSpace: 'pre', overflowWrap: 'normal' }}>
+                      <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                         <span>DOMICILIO: </span>
                         <span>{(dni.domicilio || '-').toUpperCase()}</span>
                       </div>
