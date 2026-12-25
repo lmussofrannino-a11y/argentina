@@ -21,8 +21,9 @@ export const metadata: Metadata = {
   description: "Registrate para obtener tu DNI digital",
   icons: {
     icon: [
-      { url: "/icons/favicon-32.webp", type: "image/webp" },
-      { url: "/icons/apple-touch-icon.webp", sizes: "180x180", type: "image/webp" },
+      { url: "/icons/favicon-32.webp", sizes: "32x32", type: "image/webp" },
+      { url: "/icons/icon-192.webp", sizes: "192x192", type: "image/webp" },
+      { url: "/icons/icon-512.webp", sizes: "512x512", type: "image/webp" },
     ],
     apple: "/icons/apple-touch-icon.png",
   },
